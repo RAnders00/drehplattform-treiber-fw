@@ -23,3 +23,8 @@ target = "thumbv7em-none-eabihf" # Cortex-M4F and Cortex-M7F (with FPU)
 [alias]
 rb = "run --bin"
 rrb = "run --release --bin"
+
+[env]
+# The default is ERROR, which means anything lower than ERROR is not printed
+# https://defmt.ferrous-systems.com/filtering
+DEFMT_LOG = "trace"

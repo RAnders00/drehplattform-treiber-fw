@@ -5,7 +5,7 @@ use cortex_m_semihosting::debug;
 
 use defmt_rtt as _; // global logger
 
-use stm32f3xx_hal as _; // memory layout
+use embassy_stm32 as _; // memory layout
 
 use panic_probe as _;
 
