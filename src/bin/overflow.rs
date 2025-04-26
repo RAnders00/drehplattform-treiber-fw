@@ -1,12 +1,12 @@
 #![no_main]
 #![no_std]
 
-use steppertreiber_fw as _; // global logger + panicking-behavior + memory layout
+use drehplattform_treiber_fw as _; // global logger + panicking-behavior + memory layout
 
 #[cortex_m_rt::entry]
 fn main() -> ! {
     ack(10, 10);
-    steppertreiber_fw::exit()
+    drehplattform_treiber_fw::exit()
 }
 
 fn ack(m: u32, n: u32) -> u32 {

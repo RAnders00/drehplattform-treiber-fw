@@ -1,7 +1,7 @@
 #![no_main]
 #![no_std]
 
-use steppertreiber_fw as _; // global logger + panicking-behavior + memory layout
+use drehplattform_treiber_fw as _; // global logger + panicking-behavior + memory layout
 use defmt::Format; // <- derive attribute
 
 #[derive(Format)]
@@ -25,5 +25,5 @@ fn main() -> ! {
     let x = 42;
     defmt::println!("x={=u8}", x);
 
-    steppertreiber_fw::exit()
+    drehplattform_treiber_fw::exit()
 }

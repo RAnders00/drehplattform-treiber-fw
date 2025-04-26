@@ -1,7 +1,7 @@
 #![no_main]
 #![no_std]
 
-use steppertreiber_fw as _; // global logger + panicking-behavior + memory layout
+use drehplattform_treiber_fw as _; // global logger + panicking-behavior + memory layout
 
 #[cortex_m_rt::entry]
 fn main() -> ! {
@@ -13,5 +13,5 @@ fn main() -> ! {
     defmt::debug!("debug");
     defmt::error!("error");
 
-    steppertreiber_fw::exit()
+    drehplattform_treiber_fw::exit()
 }

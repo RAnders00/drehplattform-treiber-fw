@@ -1,7 +1,7 @@
 #![no_main]
 #![no_std]
 
-use steppertreiber_fw as _; // global logger + panicking-behavior + memory layout
+use drehplattform_treiber_fw as _; // global logger + panicking-behavior + memory layout
 
 use embassy_executor::Spawner;
 use embassy_stm32::{gpio::{Level, Output, Speed}, Config};
@@ -41,7 +41,7 @@ use defmt::*;
 //     pa5.set_high().unwrap();
 
 //     defmt::println!("Hello, world!");
-//     steppertreiber_fw::exit()
+//     drehplattform_treiber_fw::exit()
 // }
 
 
@@ -87,5 +87,10 @@ async fn blinker(mut led: Output<'static>, interval: Duration) {
         Timer::after(interval).await;
         led.set_low();
         Timer::after(interval).await;
+        asd();
     }
+}
+
+fn asd() {
+    cortex_m::asm::nop();
 }

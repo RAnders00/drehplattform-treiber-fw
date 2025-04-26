@@ -1,7 +1,7 @@
 #![no_main]
 #![no_std]
 
-use steppertreiber_fw as _; // global logger + panicking-behavior + memory layout
+use drehplattform_treiber_fw as _; // global logger + panicking-behavior + memory layout
 
 #[cortex_m_rt::entry]
 fn main() -> ! {
@@ -9,5 +9,5 @@ fn main() -> ! {
     let frequency: u32 = 276;
     defmt::println!("FREQUENCY: {0=0..7}, MAP: {0=8..9}", frequency);
 
-    steppertreiber_fw::exit()
+    drehplattform_treiber_fw::exit()
 }
