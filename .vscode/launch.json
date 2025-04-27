@@ -8,7 +8,7 @@
             "type": "probe-rs-debug",
             "request": "launch",
             "preLaunchTask": "${defaultBuildTask}",
-            "name": "steppertreiber-fw launch",
+            "name": "drehplattform-treiber-fw launch",
             "cwd": "${workspaceFolder}",
             "connectUnderReset": true,
             "chip": "STM32F303RE",
@@ -19,7 +19,7 @@
             "coreConfigs": [
                 {
                     "coreIndex": 0,
-                    "programBinary": "./target/thumbv7em-none-eabihf/debug/${workspaceFolderBasename}",
+                    "programBinary": "./target/thumbv7em-none-eabihf/debug/drehplattform-treiber-fw",
                     "rttEnabled": true
                 }
             ]
