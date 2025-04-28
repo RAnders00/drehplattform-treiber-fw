@@ -1,0 +1,7 @@
+# This file is used for `cargo embed`. https://probe.rs/docs/tools/cargo-embed/
+
+[default.general]
+chip = "STM32F303RE"
+
+[default.rtt]
+enabled = true

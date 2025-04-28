@@ -1,174 +1,86 @@
-# `app-template`
+# drehplattform-treiber-fw
 
-> Quickly set up a [`probe-rs`] + [`defmt`] + [`flip-link`] embedded project
+This directory contains the firmware for the rotation stage driver (Drehplattform-Treiber).
 
-[`probe-rs`]: https://crates.io/crates/probe-rs
-[`defmt`]: https://github.com/knurling-rs/defmt
-[`flip-link`]: https://github.com/knurling-rs/flip-link
+## Development environment
 
-## Dependencies
+The development environment can be installed manually, but for convenience it is also available as a [Vagrant](https://www.vagrantup.com) development machine. Vagrant uses VirtualBox to set up a virtual machine containing all the development tools automatically, based on what is configured in the `Vagrantfile` in this repository.
 
-### 1. `flip-link`:
+1. [Install Vagrant](https://developer.hashicorp.com/vagrant/install)
+2. [Install VirtualBox](https://www.virtualbox.org/)
+3. In a terminal, run:
+   ```shell
+   vagrant up
+   vagrant ssh
+   ```
+4. You are now inside the development machine. The code is found at `/work/drehplattform-treiber-fw`:
+   ```shell
+   cd /work/drehplattform-treiber-fw
+   ls
+   ```
+5. While the development VM is running, any ST-LINK/V2-1 devices (programming device for the STM32 series of microcontrollers) are taken away from the host machine and instead connected to the virtual machine.
+   While the programming USB port of the driver is connected to your computer, running
+   ```shell
+   probe-rs list
+   ```
+   should show:
+   ```none
+   The following debug probes were found:
+   [0]: STLink V2-1 -- 0483:374b:066FFF484971754867125620 (ST-LINK)
+   ```
 
-```bash
-cargo install flip-link
+You can also develop without a VM. In that case, look inside the `Vagrantfile` and follow the steps automated there manually.
+
+## Connecting to the dev VM with VS Code
+
+You can connect to the development VM with Visual Studio Code, which is the recommended setup. To do so, follow these steps:
+
+1. Run `.\scripts\devvm-ssh-setup.ps1`, or alternatively, add the output of `vagrant ssh-config --host drehplattform-treiber-fw-devvm` to your `~/.ssh/config` file manually.
+2. Install the [Remote-SSH](https://code.visualstudio.com/docs/remote/ssh) extension for VS Code.
+3. Click the remote connect button (blue button in the bottom left of VS Code), select "Connect to Host..." and pick `drehplattform-treiber-fw-devvm` from the list. Select "Linux" if prompted.
+4. Open the `/work/drehplattform-treiber-fw` directory.
+5. When prompted, install the recommended VS code extensions for this workspace. If you are not getting the popup message or missed it, select Help -> Show All Commands -> search for "Extensions: Show Recommended Extensions". Then install all that are shown.
+
+## Running, building, debugging
+
+To check if the project would compile:
+```shell
+cargo check
 ```
 
-### 2. `probe-rs`:
-
-Install probe-rs by following the instructions at <https://probe.rs/docs/getting-started/installation/>.
-
-### 3. [`cargo-generate`]:
-
-```bash
-cargo install cargo-generate
+To actually build the whole project (takes longer than a check):
+```shell
+cargo build
 ```
 
-[`cargo-generate`]: https://crates.io/crates/cargo-generate
-
-> *Note:* You can also just clone this repository instead of using `cargo-generate`, but this involves additional manual adjustments.
-
-## Setup
-
-### 1. Initialize the project template
-
-```bash
-cargo generate \
-    --git https://github.com/knurling-rs/app-template \
-    --branch main \
-    --name my-app
+To flash the firmware to the device and then see the log output:
+```shell
+cargo run
 ```
 
-If you look into your new `my-app` folder, you'll find that there are a few `TODO`s in the files marking the properties you need to set.
-
-Let's walk through them together now.
-
-### 2. Set `probe-rs` chip
-
-Pick a chip from ` probe-rs chip list` and enter it into `.cargo/config.toml`.
-
-If, for example, you have a nRF52840 Development Kit from one of [our workshops], replace `{{chip}}` with `nRF52840_xxAA`.
-
-[our workshops]: https://github.com/ferrous-systems/embedded-trainings-2020
-
-```diff
- # .cargo/config.toml
- [target.'cfg(all(target_arch = "arm", target_os = "none"))']
--runner = "probe-rs run --chip {{chip}}"
-+runner = "probe-rs run --chip nRF52840_xxAA"
+To just flash without seeing log output later, use:
+```shell
+cargo flash --chip STM32F303RE
 ```
 
-### 2.1 Pass custom log format
+## Credits
 
-You need to use an array of strings instead of a single string for the `runner` if you use a custom log format.
+This repository is based on [knurling-rs/app-template](https://github.com/knurling-rs/app-template).
 
-```toml
-runner = ["probe-rs", "run", "--chip", "$CHIP", "--log-format", "{L} {s}"]
-```
+## License
 
-### 3. Adjust the compilation target
+Licensed under either of
 
-In `.cargo/config.toml`, pick the right compilation target for your board.
+- Apache License, Version 2.0 ([LICENSE-APACHE](LICENSE-APACHE) or
+  http://www.apache.org/licenses/LICENSE-2.0)
 
-```diff
- # .cargo/config.toml
- [build]
--target = "thumbv6m-none-eabi"    # Cortex-M0 and Cortex-M0+
--# target = "thumbv7m-none-eabi"    # Cortex-M3
--# target = "thumbv7em-none-eabi"   # Cortex-M4 and Cortex-M7 (no FPU)
--# target = "thumbv7em-none-eabihf" # Cortex-M4F and Cortex-M7F (with FPU)
-+target = "thumbv7em-none-eabihf" # Cortex-M4F (with FPU)
-```
+- MIT license ([LICENSE-MIT](LICENSE-MIT) or http://opensource.org/licenses/MIT)
 
-Add the target with `rustup`.
-
-```bash
-rustup target add thumbv7em-none-eabihf
-```
-
-### 4. Add a HAL as a dependency
-
-In `Cargo.toml`, list the Hardware Abstraction Layer (HAL) for your board as a dependency.
-
-For the nRF52840 you'll want to use the [`nrf52840-hal`].
-
-[`nrf52840-hal`]: https://crates.io/crates/nrf52840-hal
-
-```diff
- # Cargo.toml
- [dependencies]
--# some-hal = "1.2.3"
-+nrf52840-hal = "0.14.0"
-```
-
-⚠️ Note for RP2040 users ⚠️
-
-You will need to not just specify the `rp-hal` HAL, but a BSP (board support crate) which includes a second stage bootloader. Please find a list of available BSPs [here](https://github.com/rp-rs/rp-hal-boards#packages).
-
-### 5. Import your HAL
-
-Now that you have selected a HAL, fix the HAL import in `src/lib.rs`
-
-```diff
- // my-app/src/lib.rs
--// use some_hal as _; // memory layout
-+use nrf52840_hal as _; // memory layout
-```
-
-### (6. Get a linker script)
-
-Some HAL crates require that you manually copy over a file called `memory.x` from the HAL to the root of your project. For nrf52840-hal, this is done automatically so no action is needed. For other HAL crates, you can get it from your local Cargo folder, the default location is under:
-
-```text
-~/.cargo/registry/src/
-```
-
-Not all HALs provide a `memory.x` file, you may need to write it yourself. Check the documentation for the HAL you are using.
-
-### 7. Run!
-
-You are now all set to `cargo-run` your first `defmt`-powered application!
-There are some examples in the `src/bin` directory.
-
-Start by `cargo run`-ning `my-app/src/bin/hello.rs`:
-
-```console
-$ # `rb` is an alias for `run --bin`
-$ cargo rb hello
-    Finished dev [optimized + debuginfo] target(s) in 0.03s
-flashing program ..
-DONE
-resetting device
-0.000000 INFO Hello, world!
-(..)
-
-$ echo $?
-0
-```
-
-If you're running out of memory (`flip-link` bails with an overflow error), you can decrease the size of the device memory buffer by setting the `DEFMT_RTT_BUFFER_SIZE` environment variable. The default value is 1024 bytes, and powers of two should be used for optimal performance:
-
-```console
-$ DEFMT_RTT_BUFFER_SIZE=64 cargo rb hello
-```
-
-### (8. Set `rust-analyzer.linkedProjects`)
-
-If you are using [rust-analyzer] with VS Code for IDE-like features you can add following configuration to your `.vscode/settings.json` to make it work transparently across workspaces. Find the details of this option in the [RA docs].
-
-```json
-{
-    "rust-analyzer.linkedProjects": [
-        "Cargo.toml",
-        "firmware/Cargo.toml",
-    ]
-}
-```
-
-[RA docs]: https://rust-analyzer.github.io/manual.html#configuration
-[rust-analyzer]: https://rust-analyzer.github.io/
+at your option.
 
 ## Running tests
+
+> NOTE: This section of the README is (for now) unchanged from the template that this repository is based on. This will be updated once the first unit tests/integration tests are in place.
 
 The template comes configured for running unit tests and integration tests on the target.
 
@@ -196,32 +108,3 @@ all tests passed!
 ```
 
 Note that to add a new test file to the `tests` directory you also need to add a new `[[test]]` section to `Cargo.toml`.
-
-## Support
-
-`app-template` is part of the [Knurling] project, [Ferrous Systems]' effort at
-improving tooling used to develop for embedded systems.
-
-If you think that our work is useful, consider sponsoring it via [GitHub
-Sponsors].
-
-## License
-
-Licensed under either of
-
-- Apache License, Version 2.0 ([LICENSE-APACHE](LICENSE-APACHE) or
-  http://www.apache.org/licenses/LICENSE-2.0)
-
-- MIT license ([LICENSE-MIT](LICENSE-MIT) or http://opensource.org/licenses/MIT)
-
-at your option.
-
-### Contribution
-
-Unless you explicitly state otherwise, any contribution intentionally submitted
-for inclusion in the work by you, as defined in the Apache-2.0 license, shall be
-licensed as above, without any additional terms or conditions.
-
-[Knurling]: https://knurling.ferrous-systems.com
-[Ferrous Systems]: https://ferrous-systems.com/
-[GitHub Sponsors]: https://github.com/sponsors/knurling-rs
