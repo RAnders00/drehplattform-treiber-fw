@@ -8,7 +8,7 @@
             "type": "probe-rs-debug",
             "request": "launch",
             "preLaunchTask": "${defaultBuildTask}",
-            "name": "drehplattform-treiber-fw launch",
+            "name": "drehplattform-treiber-fw debug",
             "cwd": "${workspaceFolder}",
             "connectUnderReset": true,
             "chip": "STM32F303RE",

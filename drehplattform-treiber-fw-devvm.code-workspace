@@ -1,0 +1,8 @@
+{
+	"folders": [
+		{
+			"uri": "vscode-remote://ssh-remote+drehplattform-treiber-fw-devvm/work/drehplattform-treiber-fw"
+		}
+	],
+	"remoteAuthority": "ssh-remote+drehplattform-treiber-fw-devvm"
+}

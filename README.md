@@ -37,9 +37,14 @@ You can connect to the development VM with Visual Studio Code, which is the reco
 
 1. Run `.\scripts\devvm-ssh-setup.ps1`, or alternatively, add the output of `vagrant ssh-config --host drehplattform-treiber-fw-devvm` to your `~/.ssh/config` file manually.
 2. Install the [Remote-SSH](https://code.visualstudio.com/docs/remote/ssh) extension for VS Code.
-3. Click the remote connect button (blue button in the bottom left of VS Code), select "Connect to Host..." and pick `drehplattform-treiber-fw-devvm` from the list. Select "Linux" if prompted.
-4. Open the `/work/drehplattform-treiber-fw` directory.
+3. Make sure the development VM is running: `vagrant up`
+4. Either:
+   1. Connect manually:
+      1. Click the remote connect button (blue button in the bottom left of VS Code), select "Connect to Host..." and pick `drehplattform-treiber-fw-devvm` from the list. Select "Linux" if prompted.
+      2. Open the `/work/drehplattform-treiber-fw` directory.
+   2. or double-click the `drehplattform-treiber-fw-devvm.code-workspace` file in Windows Explorer, or in VS Code, select File -> Open Workspace from File... -> `drehplattform-treiber-fw-devvm.code-workspace`.
 5. When prompted, install the recommended VS code extensions for this workspace. If you are not getting the popup message or missed it, select Help -> Show All Commands -> search for "Extensions: Show Recommended Extensions". Then install all that are shown.
+6. After you are done, the development VM can be stopped using `vagrant halt`.
 
 ## Running, building, debugging
 
@@ -62,6 +67,8 @@ To just flash without seeing log output later, use:
 ```shell
 cargo flash --chip STM32F303RE
 ```
+
+To build, upload the firmare and then debug, open the "Run and Debug" tab in VS Code and run the pre-configured "drehplattform-treiber-fw debug" configuration. Note: The debugger will halt the execution right after reset. This allows you to set breakpoints which will be hit reliably. (Without this, the code begins running immediately, before all breakpoints are fully set up.)
 
 ## Credits
 

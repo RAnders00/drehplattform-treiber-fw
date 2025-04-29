@@ -1,7 +1,7 @@
 [target.'cfg(all(target_arch = "arm", target_os = "none"))']
 # STM32F303RE = chip name (as defined by `probe-rs chip list`)
-runner = "probe-rs run --chip STM32F303RE"
-# runner = ["probe-rs", "run", "--chip", "STM32F303RE", "--log-format", "{L} {s}"]
+# runner = "probe-rs run --chip STM32F303RE"
+runner = ["probe-rs", "run", "--chip", "STM32F303RE", "--log-format", "{L} {s}"]
 
 rustflags = [
   "-C", "linker=flip-link",

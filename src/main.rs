@@ -1,59 +1,37 @@
 #![no_main]
 #![no_std]
 
-use drehplattform_treiber_fw as _; // global logger + panicking-behavior + memory layout
+use core::fmt::Write;
+
+use cortex_m_semihosting::nr::open::R;
+use drehplattform_treiber_fw as _;
+use drehplattform_treiber_fw::debounce::DebouncedExtiInput; // global logger + panicking-behavior + memory layout
 
 use defmt::*;
 use embassy_executor::Spawner;
+use embassy_stm32::exti::ExtiInput;
+use embassy_stm32::gpio::{Input, OutputType, Pull};
 use embassy_stm32::time::mhz;
+use embassy_stm32::timer::simple_pwm::{PwmPin, SimplePwm};
+use embassy_stm32::usart::Uart;
+use embassy_stm32::{bind_interrupts, exti, peripherals};
 use embassy_stm32::{
     gpio::{Level, Output, Speed},
     spi::Spi,
     time::khz,
     Config,
 };
-use embassy_time::{Delay, Duration, Timer};
+use embassy_time::{Delay, Duration, Ticker, Timer};
 use embedded_graphics::pixelcolor::raw::RawU16;
 use embedded_graphics::pixelcolor::Rgb565;
 use embedded_graphics::prelude::{RawData, WebColors};
 use embedded_hal_bus::spi::{ExclusiveDevice, NoDelay};
+use heapless::{String, Vec};
 use ili9341::Ili9341;
 
-// #[cortex_m_rt::entry]
-// fn main() -> ! {
-//     let dp = pac::Peripherals::take().unwrap();
-//     let mut flash = dp.FLASH.constrain();
-//     let mut rcc = dp.RCC.constrain();
-
-//     rcc
-//         .cfgr
-//         // Using the external oscillator
-//         // Set the frequency to that of the external oscillator
-//         .use_hse(8.MHz())
-//         // Set the frequency for the AHB bus,
-//         // which the root of every following clock peripheral
-//         .hclk(72.MHz())
-//         // The sysclk is equivalent to the core clock
-//         .sysclk(72.MHz())
-//         // The following are peripheral clocks, which are both
-//         // needed to configure specific peripherals.
-//         // Looking at the peripheral function parameters
-//         // should give more insight, which peripheral clock is needed.
-//         .pclk1(36.MHz())
-//         .pclk2(72.MHz())
-//         // Freeze / apply the configuration and setup all clocks
-//         .freeze(&mut flash.acr);
-
-//     let mut gpioa = dp.GPIOA.split(&mut rcc.ahb);
-
-//     let mut pa5 = gpioa
-//         .pa5
-//         .into_push_pull_output(&mut gpioa.moder, &mut gpioa.otyper);
-//     pa5.set_high().unwrap();
-
-//     defmt::println!("Hello, world!");
-//     drehplattform_treiber_fw::exit()
-// }
+bind_interrupts!(struct Irqs {
+    USART1 => embassy_stm32::usart::InterruptHandler<embassy_stm32::peripherals::USART1>;
+});
 
 #[embassy_executor::main]
 async fn main(spawner: Spawner) {
@@ -87,34 +65,38 @@ async fn main(spawner: Spawner) {
     let p = embassy_stm32::init(config);
     info!("Hello World!");
 
-    let led = Output::new(p.PA5, Level::High, Speed::Low);
+    let onboard_led = Output::new(p.PA5, Level::High, Speed::Low);
+    unwrap!(spawner.spawn(blinker(onboard_led, Duration::from_millis(1000))));
 
-    unwrap!(spawner.spawn(blinker(led, Duration::from_millis(1000))));
+    unwrap!(spawner.spawn(uart_worker(p.USART1, p.PA10, p.PA9, p.DMA1_CH4, p.DMA1_CH5)));
+    unwrap!(spawner.spawn(enable_button_worker(p.PC4, p.EXTI4, p.PC12)));
+    unwrap!(spawner.spawn(zero_button_worker(p.PC3, p.EXTI3, p.PC11)));
+    unwrap!(spawner.spawn(rotary_encoder_worker(p.PC0, p.PC1, p.EXTI0, p.EXTI1)));
 
-    let lcd_mosi_pin = p.PA11; // SPI2_MOSI
-    let lcd_cs_pin = p.PB12; // GPIO Output (could theoretically also be SPI2_NSS)
+    let lcd_mosi_pin = p.PB5; // SPI3_MOSI
+    let lcd_cs_pin = p.PA15; // GPIO Output (could theoretically also be SPI3_NSS)
     let lcd_dc_pin = p.PB1; // GPIO Output
     let lcd_rst_pin = p.PB15; // GPIO Output
     let lcd_backlight_pin = p.PA8; // TIM1_CH1 for PWM or GPIO Output
-    let lcd_sck_pin = p.PB13; // SPI2_SCK
-                              // SPI2 is connected to the APB1 bus, which runs at 36 MHz
+    let lcd_sck_pin = p.PC10; // SPI3_SCK
+                              // SPI3 is connected to the APB1 bus (see RM0361 Table 3), which runs at 36 MHz
                               // (72 MHz SYSCLK -> /1 AHB Prescaler = 72 MHz HCLK -> /2 APHB1 Prescaler = 36 MHz PCLK1)
                               // This is the maximum possible frequency for SPI2/APB1.
 
     let mut lcd_spi_config = embassy_stm32::spi::Config::default();
     // The ILI6341 specifies a minimum clock period of 150ns (= max. 6.67 MHz SCK)
     // The SPI frequency is derived using the SPI prescaler, which can be set
-    // 2, 4, 8, 16, 32, 64, 128 or 256 (dividing the 36 MHz APB1 clock).
+    // 2, 4, 8, 16, 32, 64, 128 or 256 (dividing the 36 MHz APB1 clock (=PCLK1)).
     // The prescaler is set to 8, which gives a frequency of 4.5 MHz.
     // See also: https://community.st.com/t5/missing-articles/how-is-my-spi-s-baudrate-calculated-using-stm32cubemx/td-p/49592
     lcd_spi_config.frequency = khz(4_500);
 
-    // DMA1 CH5 is used for SPI2_TX (see Table 76 in reference manual RM0316)
+    // DMA2 CH2 is used for SPI3_TX (see Table 76 in reference manual RM0316)
     let spi2 = Spi::new_txonly(
-        p.SPI2,
+        p.SPI3,
         lcd_sck_pin,
         lcd_mosi_pin,
-        p.DMA1_CH5,
+        p.DMA2_CH2,
         lcd_spi_config,
     );
     // Data/Command pin (DC)
@@ -131,18 +113,22 @@ async fn main(spawner: Spawner) {
     let lcd_spi_2 = display_interface_spi::SPIInterface::new(lcd_spi, lcd_dc);
 
     let lcd_rst = Output::new(lcd_rst_pin, Level::High, Speed::Low);
+
+    unwrap!(spawner.spawn(backlight_blinker(lcd_backlight_pin, p.TIM1)));
+
     let mut lcd = Ili9341::new(
         lcd_spi_2,
         lcd_rst,
         &mut Delay,
         ili9341::Orientation::Landscape,
-        ili9341::DisplaySize240x320
-    ).expect("Failed to initialize Ili9341 instance"); // unwrap! cannot be used, since DisplayError does not implement demft::Format
+        ili9341::DisplaySize240x320,
+    )
+    .expect("Failed to initialize Ili9341 instance"); // unwrap! cannot be used, since DisplayError does not implement demft::Format
 
-    let mut lcd_backlight = Output::new(lcd_backlight_pin, Level::High, Speed::Low);
-    lcd_backlight.set_low();
-    
-    lcd.clear_screen(RawU16::from(Rgb565::CSS_SPRING_GREEN).into_inner()).expect("draw");
+    lcd.clear_screen(RawU16::from(Rgb565::CSS_SPRING_GREEN).into_inner())
+        .expect("draw");
+
+    core::future::pending::<()>().await;
 }
 
 #[embassy_executor::task]
@@ -152,10 +138,181 @@ async fn blinker(mut led: Output<'static>, interval: Duration) {
         Timer::after(interval).await;
         led.set_low();
         Timer::after(interval).await;
-        asd();
     }
 }
 
-fn asd() {
-    cortex_m::asm::nop();
+#[embassy_executor::task]
+async fn backlight_blinker(lcd_backlight_pin: peripherals::PA8, tim1: peripherals::TIM1) {
+    let lcd_backlight_pwm_pin = PwmPin::new_ch1(lcd_backlight_pin, OutputType::PushPull);
+    let mut pwm = SimplePwm::new(
+        tim1,
+        Some(lcd_backlight_pwm_pin),
+        None,
+        None,
+        None,
+        khz(10),
+        Default::default(),
+    );
+    let mut ch1 = pwm.ch1();
+    ch1.enable();
+
+    loop {
+        for n in 0..=4 {
+            ch1.set_duty_cycle_fraction(n, 4);
+            Timer::after(Duration::from_millis(1000)).await;
+        }
+    }
+}
+
+#[embassy_executor::task]
+async fn uart_worker(
+    usart1: peripherals::USART1,
+    pa10: peripherals::PA10,
+    pa9: peripherals::PA9,
+    dma1_ch4: peripherals::DMA1_CH4,
+    dma1_ch5: peripherals::DMA1_CH5,
+) {
+    let mut usart1_config = embassy_stm32::usart::Config::default();
+    usart1_config.baudrate = 115_200;
+    let mut usart = Uart::new(
+        usart1,
+        /*rx=*/ pa10,
+        /*tx=*/ pa9,
+        Irqs,
+        /*tx_dma=*/ dma1_ch4,
+        /*rx_dma=*/ dma1_ch5,
+        usart1_config,
+    )
+    .unwrap();
+
+    for n in 0..8 {
+        let mut s: String<128> = String::new();
+        core::write!(&mut s, "Hello DMA World {}!\r\n", n).unwrap();
+
+        unwrap!(usart.write(s.as_bytes()).await);
+        info!("wrote DMA {}", n);
+    }
+
+    loop {
+        let mut vec = Vec::<u8, 128>::new();
+        unwrap!(vec.resize_default(vec.capacity()));
+        let num_read = match usart.read_until_idle(&mut vec).await {
+            Ok(n) => n,
+            Err(e) => {
+                error!("Error reading from USART: {:?}", e);
+                continue;
+            }
+        };
+        vec.truncate(num_read);
+
+        let vec_copy = vec.clone();
+        match String::from_utf8(vec) {
+            Ok(s) => {
+                info!("Received {} bytes of valid UTF-8: {:?}", s.len(), s);
+            }
+            Err(_) => {
+                error!(
+                    "Received {} bytes of **in**valid UTF-8: {=[u8]:02X}",
+                    vec_copy.len(),
+                    vec_copy
+                );
+                continue;
+            }
+        };
+    }
+}
+
+#[embassy_executor::task]
+async fn enable_button_worker(
+    pc4: peripherals::PC4,
+    exti4: peripherals::EXTI4,
+    pc12: peripherals::PC12,
+) {
+    let mut btn = ExtiInput::new(pc4, exti4, Pull::Down);
+    let mut btn_debounced = DebouncedExtiInput::new(btn, Duration::from_millis(10));
+    let mut btn_led = Output::new(pc12, Level::High, Speed::Low);
+    Timer::after(Duration::from_millis(500)).await;
+    let mut level = btn_debounced.get_level();
+    btn_led.set_level(level);
+
+    loop {
+        match level {
+            Level::High => {
+                btn_debounced.wait_for_low().await;
+                level = Level::Low;
+                info!("Enable button released");
+            }
+            Level::Low => {
+                btn_debounced.wait_for_high().await;
+                level = Level::High;
+                info!("Enable button pressed");
+            }
+        }
+        btn_led.set_level(level);
+    }
+}
+
+#[embassy_executor::task]
+async fn zero_button_worker(
+    pc3: peripherals::PC3,
+    exti3: peripherals::EXTI3,
+    pc11: peripherals::PC11,
+) {
+    let btn = ExtiInput::new(pc3, exti3, Pull::Down);
+    let mut btn_debounced = DebouncedExtiInput::new(btn, Duration::from_millis(10));
+    let mut btn_led = Output::new(pc11, Level::High, Speed::Low);
+    // Test the indicator LED on startup
+    Timer::after(Duration::from_millis(500)).await;
+    let mut level = btn_debounced.get_level();
+    btn_led.set_level(level);
+
+    loop {
+        match level {
+            Level::High => {
+                btn_debounced.wait_for_low().await;
+                level = Level::Low;
+                info!("Zero button released");
+            }
+            Level::Low => {
+                btn_debounced.wait_for_high().await;
+                level = Level::High;
+                info!("Zero button pressed");
+            }
+        }
+        btn_led.set_level(level);
+    }
+}
+
+#[embassy_executor::task]
+async fn rotary_encoder_worker(
+    pc0: peripherals::PC0,
+    pc1: peripherals::PC1,
+    exti0: peripherals::EXTI0,
+    exti1: peripherals::EXTI1,
+) {
+    let a = Input::new(pc0, Pull::None);
+    let b = Input::new(pc1, Pull::None);
+
+    let mut ticker = Ticker::every(Duration::from_millis(1));
+    let mut a_level = a.get_level();
+    let mut b_level = b.get_level();
+    loop {
+        // CW: A goes low, while B is high
+        // CCW: B goes low, while A is high
+        let new_a_level = a.get_level();
+        let new_b_level = b.get_level();
+
+        let a_falling_edge = a_level == Level::High && new_a_level == Level::Low;
+        let b_falling_edge = b_level == Level::High && new_b_level == Level::Low;
+        if a_falling_edge && b_level == Level::High {
+            info!("CW ⭮");
+        } else if b_falling_edge && a_level == Level::High {
+            info!("CCW ⭯");
+        }
+
+        a_level = new_a_level;
+        b_level = new_b_level;
+
+        ticker.next().await;
+    }
 }
