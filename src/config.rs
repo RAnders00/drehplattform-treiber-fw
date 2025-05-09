@@ -14,7 +14,7 @@ pub mod rotation_platform {
 
     /// Determines the speed of the stepper motor. This is the time
     /// between two rising edges of the step signal.
-    pub const STEP_DELAY: Duration = Duration::from_micros(1);
+    pub const STEP_DELAY: Duration = Duration::from_micros(150);
 
     /// Due to various factors the resulting rotation of the platform
     /// might not have the correct direction. This constant can be set to

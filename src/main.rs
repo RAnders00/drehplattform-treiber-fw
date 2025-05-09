@@ -14,19 +14,17 @@ use defmt::*;
 use embassy_executor::Spawner;
 use embassy_stm32::adc::{Adc, SampleTime, Vref, ADC_MAX, VDDA_CALIB_MV};
 use embassy_stm32::exti::ExtiInput;
-use embassy_stm32::gpio::{Input, OutputType, Pull};
+use embassy_stm32::gpio::{OutputType, Pull};
 use embassy_stm32::time::mhz;
 use embassy_stm32::timer::simple_pwm::{PwmPin, SimplePwm};
 use embassy_stm32::usart::Uart;
-use embassy_stm32::{bind_interrupts, interrupt, peripherals};
+use embassy_stm32::{bind_interrupts, peripherals};
 use embassy_stm32::{
     gpio::{Level, Output, Speed},
     spi::Spi,
     time::khz,
     Config,
 };
-use embassy_sync::blocking_mutex::raw::ThreadModeRawMutex;
-use embassy_sync::channel::Channel;
 use embassy_time::{Delay, Duration, Ticker, Timer};
 use embedded_graphics::pixelcolor::raw::RawU16;
 use embedded_graphics::pixelcolor::Rgb565;
@@ -64,6 +62,8 @@ async fn main(spawner: Spawner) {
         config.rcc.ahb_pre = AHBPrescaler::DIV1;
         config.rcc.apb1_pre = APBPrescaler::DIV2;
         config.rcc.apb2_pre = APBPrescaler::DIV1;
+
+        // ADC1 and ADC2 at 72 MHz
         config.rcc.adc = AdcClockSource::Pll(AdcPllPrescaler::DIV1);
 
         // For the RTC, we have an external 32.768kHz oscillator onboard that
@@ -77,69 +77,69 @@ async fn main(spawner: Spawner) {
         env!("CARGO_PKG_VERSION")
     );
 
-    unwrap!(spawner.spawn(uart_worker(p.USART1, p.PA10, p.PA9, p.DMA1_CH4, p.DMA1_CH5)));
-    unwrap!(spawner.spawn(enable_button_worker(p.PC4, p.EXTI4, p.PC12)));
-    unwrap!(spawner.spawn(zero_button_worker(p.PC3, p.EXTI3, p.PC11)));
-    unwrap!(spawner.spawn(voltage_monitor_worker(p.ADC2, p.PA4)));
+    // unwrap!(spawner.spawn(uart_worker(p.USART1, p.PA10, p.PA9, p.DMA1_CH4, p.DMA1_CH5)));
+    // unwrap!(spawner.spawn(enable_button_worker(p.PC4, p.EXTI4, p.PC12)));
+    // unwrap!(spawner.spawn(zero_button_worker(p.PC3, p.EXTI3, p.PC11)));
+    // unwrap!(spawner.spawn(voltage_monitor_worker(p.ADC2, p.PA4)));
 
     spawner.must_spawn(main_task());
     spawner.must_spawn(motor_task(p.PA1, p.PB0, p.PA0));
     spawner.must_spawn(rotary_encoder_task(p.PC0, p.PC1, p.PC2, p.EXTI2));
 
-    let lcd_mosi_pin = p.PB5; // SPI3_MOSI
-    let lcd_cs_pin = p.PA15; // GPIO Output (could theoretically also be SPI3_NSS)
-    let lcd_dc_pin = p.PB1; // GPIO Output
-    let lcd_rst_pin = p.PB15; // GPIO Output
-    let lcd_backlight_pin = p.PA8; // TIM1_CH1 for PWM or GPIO Output
-    let lcd_sck_pin = p.PC10; // SPI3_SCK
-                              // SPI3 is connected to the APB1 bus (see RM0361 Table 3), which runs at 36 MHz
-                              // (72 MHz SYSCLK -> /1 AHB Prescaler = 72 MHz HCLK -> /2 APHB1 Prescaler = 36 MHz PCLK1)
-                              // This is the maximum possible frequency for SPI2/APB1.
+    // let lcd_mosi_pin = p.PB5; // SPI3_MOSI
+    // let lcd_cs_pin = p.PA15; // GPIO Output (could theoretically also be SPI3_NSS)
+    // let lcd_dc_pin = p.PB1; // GPIO Output
+    // let lcd_rst_pin = p.PB15; // GPIO Output
+    // let lcd_backlight_pin = p.PA8; // TIM1_CH1 for PWM or GPIO Output
+    // let lcd_sck_pin = p.PC10; // SPI3_SCK
+    //                           // SPI3 is connected to the APB1 bus (see RM0361 Table 3), which runs at 36 MHz
+    //                           // (72 MHz SYSCLK -> /1 AHB Prescaler = 72 MHz HCLK -> /2 APHB1 Prescaler = 36 MHz PCLK1)
+    //                           // This is the maximum possible frequency for SPI2/APB1.
 
-    let mut lcd_spi_config = embassy_stm32::spi::Config::default();
-    // The ILI6341 specifies a minimum clock period of 150ns (= max. 6.67 MHz SCK)
-    // The SPI frequency is derived using the SPI prescaler, which can be set
-    // 2, 4, 8, 16, 32, 64, 128 or 256 (dividing the 36 MHz APB1 clock (=PCLK1)).
-    // The prescaler is set to 8, which gives a frequency of 4.5 MHz.
-    // See also: https://community.st.com/t5/missing-articles/how-is-my-spi-s-baudrate-calculated-using-stm32cubemx/td-p/49592
-    lcd_spi_config.frequency = khz(4_500);
+    // let mut lcd_spi_config = embassy_stm32::spi::Config::default();
+    // // The ILI6341 specifies a minimum clock period of 150ns (= max. 6.67 MHz SCK)
+    // // The SPI frequency is derived using the SPI prescaler, which can be set
+    // // 2, 4, 8, 16, 32, 64, 128 or 256 (dividing the 36 MHz APB1 clock (=PCLK1)).
+    // // The prescaler is set to 8, which gives a frequency of 4.5 MHz.
+    // // See also: https://community.st.com/t5/missing-articles/how-is-my-spi-s-baudrate-calculated-using-stm32cubemx/td-p/49592
+    // lcd_spi_config.frequency = khz(4_500);
 
-    // DMA2 CH2 is used for SPI3_TX (see Table 76 in reference manual RM0316)
-    let spi2 = Spi::new_txonly(
-        p.SPI3,
-        lcd_sck_pin,
-        lcd_mosi_pin,
-        p.DMA2_CH2,
-        lcd_spi_config,
-    );
-    // Data/Command pin (DC)
-    let lcd_dc: Output<'_> = Output::new(lcd_dc_pin, Level::High, Speed::Low);
-    // Chip Select pin (CS)
-    let lcd_cs = Output::new(lcd_cs_pin, Level::High, Speed::Low);
+    // // DMA2 CH2 is used for SPI3_TX (see Table 76 in reference manual RM0316)
+    // let spi2 = Spi::new_txonly(
+    //     p.SPI3,
+    //     lcd_sck_pin,
+    //     lcd_mosi_pin,
+    //     p.DMA2_CH2,
+    //     lcd_spi_config,
+    // );
+    // // Data/Command pin (DC)
+    // let lcd_dc: Output<'_> = Output::new(lcd_dc_pin, Level::High, Speed::Low);
+    // // Chip Select pin (CS)
+    // let lcd_cs = Output::new(lcd_cs_pin, Level::High, Speed::Low);
 
-    // The LCD is the only device on the SPI1 bus, so we can use a SpiDevice
-    // implementation that always sets CS high and implements no sharing
-    // of the bus with other SpiDevice instances.
-    // TODO: figure out if NoDelay is correct
-    let lcd_spi = unwrap!(ExclusiveDevice::new(spi2, lcd_cs, NoDelay));
+    // // The LCD is the only device on the SPI1 bus, so we can use a SpiDevice
+    // // implementation that always sets CS high and implements no sharing
+    // // of the bus with other SpiDevice instances.
+    // // TODO: figure out if NoDelay is correct
+    // let lcd_spi = unwrap!(ExclusiveDevice::new(spi2, lcd_cs, NoDelay));
 
-    let lcd_spi_2 = display_interface_spi::SPIInterface::new(lcd_spi, lcd_dc);
+    // let lcd_spi_2 = display_interface_spi::SPIInterface::new(lcd_spi, lcd_dc);
 
-    let lcd_rst = Output::new(lcd_rst_pin, Level::High, Speed::Low);
+    // let lcd_rst = Output::new(lcd_rst_pin, Level::High, Speed::Low);
 
-    unwrap!(spawner.spawn(backlight_blinker(lcd_backlight_pin, p.TIM1)));
+    // unwrap!(spawner.spawn(backlight_blinker(lcd_backlight_pin, p.TIM1)));
 
-    let mut lcd = Ili9341::new(
-        lcd_spi_2,
-        lcd_rst,
-        &mut Delay,
-        ili9341::Orientation::Landscape,
-        ili9341::DisplaySize240x320,
-    )
-    .expect("Failed to initialize Ili9341 instance"); // unwrap! cannot be used, since DisplayError does not implement demft::Format
+    // let mut lcd = Ili9341::new(
+    //     lcd_spi_2,
+    //     lcd_rst,
+    //     &mut Delay,
+    //     ili9341::Orientation::Landscape,
+    //     ili9341::DisplaySize240x320,
+    // )
+    // .expect("Failed to initialize Ili9341 instance"); // unwrap! cannot be used, since DisplayError does not implement demft::Format
 
-    lcd.clear_screen(RawU16::from(Rgb565::CSS_SPRING_GREEN).into_inner())
-        .expect("draw");
+    // lcd.clear_screen(RawU16::from(Rgb565::CSS_SPRING_GREEN).into_inner())
+    //     .expect("draw");
 
     core::future::pending::<()>().await;
 }

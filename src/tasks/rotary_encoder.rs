@@ -11,6 +11,7 @@ use crate::{
     tasks::main::{MainTaskMessage, MAIN_TASK_MESSAGES},
 };
 
+#[derive(defmt::Format)]
 pub enum Direction {
     Clockwise,
     CounterClockwise,

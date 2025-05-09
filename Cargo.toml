@@ -23,7 +23,7 @@ cortex-m-semihosting = "0.5"
 # stm32f3xx-hal = { version = "0.10", features = ["ld", "rt", "stm32f303xe"] }
 embassy-executor = { version = "0.7", features = ["arch-cortex-m", "executor-thread", "defmt"] }
 embassy-stm32 = { version = "0.2", features = ["stm32f303re", "defmt", "memory-x", "exti", "time", "time-driver-tim3"] }
-embassy-time = { version = "0.4", features = ["defmt", "defmt-timestamp-uptime", "tick-hz-32_768"] }
+embassy-time = { version = "0.4", features = ["defmt", "defmt-timestamp-uptime"] }
 embassy-futures = "0.1"
 embassy-sync = "0.6"
 embedded-hal-bus = { version = "0.3", features = ["defmt-03"] }

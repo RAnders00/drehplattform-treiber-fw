@@ -1,4 +1,5 @@
 use embassy_sync::{blocking_mutex::raw::ThreadModeRawMutex, channel::Channel};
+use defmt::*;
 
 use super::{
     motor::{MotorTaskMessage, MOTOR_TASK_MESSAGES},
@@ -7,6 +8,7 @@ use super::{
 
 pub static MAIN_TASK_MESSAGES: Channel<ThreadModeRawMutex, MainTaskMessage, 8> = Channel::new();
 
+#[derive(defmt::Format)]
 pub enum MainTaskMessage {
     MotorPositionUpdate {
         microsteps: i32,
@@ -37,18 +39,20 @@ impl MainTask {
         loop {
             let message = MAIN_TASK_MESSAGES.receive().await;
 
-            self.process_message(message);
+            self.process_message(message).await;
         }
     }
 
     async fn process_message(&mut self, message: MainTaskMessage) {
+        debug!("Main task message: {:?}", message);
+
         match message {
             MainTaskMessage::MotorPositionUpdate { microsteps } => {
                 self.motor_microsteps_current = microsteps;
             }
             MainTaskMessage::RotaryEncoderTurned { direction } => {
                 self.motor_microsteps_target += match direction {
-                    Direction::Clockwise => -10000,
+                    Direction::Clockwise => 10000,
                     Direction::CounterClockwise => -10000,
                 };
                 MOTOR_TASK_MESSAGES
