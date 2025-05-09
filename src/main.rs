@@ -3,24 +3,30 @@
 
 use core::fmt::Write;
 
-use cortex_m_semihosting::nr::open::R;
-use drehplattform_treiber_fw as _;
-use drehplattform_treiber_fw::debounce::DebouncedExtiInput; // global logger + panicking-behavior + memory layout
+use drehplattform_treiber_fw::debounce::DebouncedExtiInput;
+use drehplattform_treiber_fw::tasks::motor::motor_task;
+use drehplattform_treiber_fw::{
+    self as _,
+    tasks::{main::main_task, rotary_encoder::rotary_encoder_task},
+}; // global logger + panicking-behavior + memory layout
 
 use defmt::*;
 use embassy_executor::Spawner;
+use embassy_stm32::adc::{Adc, SampleTime, Vref, ADC_MAX, VDDA_CALIB_MV};
 use embassy_stm32::exti::ExtiInput;
 use embassy_stm32::gpio::{Input, OutputType, Pull};
 use embassy_stm32::time::mhz;
 use embassy_stm32::timer::simple_pwm::{PwmPin, SimplePwm};
 use embassy_stm32::usart::Uart;
-use embassy_stm32::{bind_interrupts, exti, peripherals};
+use embassy_stm32::{bind_interrupts, interrupt, peripherals};
 use embassy_stm32::{
     gpio::{Level, Output, Speed},
     spi::Spi,
     time::khz,
     Config,
 };
+use embassy_sync::blocking_mutex::raw::ThreadModeRawMutex;
+use embassy_sync::channel::Channel;
 use embassy_time::{Delay, Duration, Ticker, Timer};
 use embedded_graphics::pixelcolor::raw::RawU16;
 use embedded_graphics::pixelcolor::Rgb565;
@@ -31,6 +37,7 @@ use ili9341::Ili9341;
 
 bind_interrupts!(struct Irqs {
     USART1 => embassy_stm32::usart::InterruptHandler<embassy_stm32::peripherals::USART1>;
+    ADC1_2 => embassy_stm32::adc::InterruptHandler<embassy_stm32::peripherals::ADC2>;
 });
 
 #[embassy_executor::main]
@@ -57,21 +64,27 @@ async fn main(spawner: Spawner) {
         config.rcc.ahb_pre = AHBPrescaler::DIV1;
         config.rcc.apb1_pre = APBPrescaler::DIV2;
         config.rcc.apb2_pre = APBPrescaler::DIV1;
+        config.rcc.adc = AdcClockSource::Pll(AdcPllPrescaler::DIV1);
 
         // For the RTC, we have an external 32.768kHz oscillator onboard that
         // we want to enable
         config.rcc.ls = LsConfig::default_lse();
     }
     let p = embassy_stm32::init(config);
-    info!("Hello World!");
-
-    let onboard_led = Output::new(p.PA5, Level::High, Speed::Low);
-    unwrap!(spawner.spawn(blinker(onboard_led, Duration::from_millis(1000))));
+    info!(
+        "{} {} running",
+        env!("CARGO_PKG_NAME"),
+        env!("CARGO_PKG_VERSION")
+    );
 
     unwrap!(spawner.spawn(uart_worker(p.USART1, p.PA10, p.PA9, p.DMA1_CH4, p.DMA1_CH5)));
     unwrap!(spawner.spawn(enable_button_worker(p.PC4, p.EXTI4, p.PC12)));
     unwrap!(spawner.spawn(zero_button_worker(p.PC3, p.EXTI3, p.PC11)));
-    unwrap!(spawner.spawn(rotary_encoder_worker(p.PC0, p.PC1, p.EXTI0, p.EXTI1)));
+    unwrap!(spawner.spawn(voltage_monitor_worker(p.ADC2, p.PA4)));
+
+    spawner.must_spawn(main_task());
+    spawner.must_spawn(motor_task(p.PA1, p.PB0, p.PA0));
+    spawner.must_spawn(rotary_encoder_task(p.PC0, p.PC1, p.PC2, p.EXTI2));
 
     let lcd_mosi_pin = p.PB5; // SPI3_MOSI
     let lcd_cs_pin = p.PA15; // GPIO Output (could theoretically also be SPI3_NSS)
@@ -228,7 +241,7 @@ async fn enable_button_worker(
     exti4: peripherals::EXTI4,
     pc12: peripherals::PC12,
 ) {
-    let mut btn = ExtiInput::new(pc4, exti4, Pull::Down);
+    let btn = ExtiInput::new(pc4, exti4, Pull::Down);
     let mut btn_debounced = DebouncedExtiInput::new(btn, Duration::from_millis(10));
     let mut btn_led = Output::new(pc12, Level::High, Speed::Low);
     Timer::after(Duration::from_millis(500)).await;
@@ -284,35 +297,56 @@ async fn zero_button_worker(
 }
 
 #[embassy_executor::task]
-async fn rotary_encoder_worker(
-    pc0: peripherals::PC0,
-    pc1: peripherals::PC1,
-    exti0: peripherals::EXTI0,
-    exti1: peripherals::EXTI1,
-) {
-    let a = Input::new(pc0, Pull::None);
-    let b = Input::new(pc1, Pull::None);
+async fn voltage_monitor_worker(adc2: peripherals::ADC2, mut pa4: peripherals::PA4) {
+    let mut adc = Adc::new(adc2, Irqs);
 
-    let mut ticker = Ticker::every(Duration::from_millis(1));
-    let mut a_level = a.get_level();
-    let mut b_level = b.get_level();
+    // Vrefint is a special channel that connects a chip-internal voltage reference
+    // to the ADC. This is used to measure the actual supply voltage (VDDA) of the chip
+    // the following way:
+    //
+    // In the production process, exactly 3.3V are supplied to the chip and a
+    // reading of Vrefint is taken. This value is stored in read-only memory.
+    // This value is called Vrefint_cal.
+    let vrefint_cal = Vref.value();
+    // We then take a reading of Vrefint ourselves:
+    let mut vrefint = adc.enable_vref();
+    // According to the datasheet (STM32F303RE, section 6.3.4), we must
+    // sample for at least 2.2µs
+    // 72 MHz * 2.2µs = 158 clock cycles at least
+    adc.set_sample_time(SampleTime::CYCLES181_5);
+    let vrefint_data = adc.read(&mut vrefint).await;
+    debug!(
+        "Vrefint_cal: {}, Vrefint_data: {}",
+        vrefint_cal, vrefint_data
+    );
+
+    // This allows us to calculate the actual supply voltage (VDDA) of the chip
+    // using the following formula:
+    // VDDA = 3.3V * Vrefint_cal / Vrefint_data
+    // See also reference manual RM0316, section 15.3.32
+    let vdda = (VDDA_CALIB_MV as f32) * (f32::from(vrefint_cal) / f32::from(vrefint_data));
+    debug!("VDDA: {} mV", vdda);
+
+    // ADC readings are relative to the supply voltage (VDDA), which we just calculated,
+    // so we can now use this to convert the ADC readings to millivolts:
+    let convert_to_millivolts = |adc_sample: u16| {
+        // This formula can be found in section 15.3.32 of reference manual RM0316
+        vdda * (f32::from(adc_sample) / ADC_MAX as f32)
+    };
+
+    let mut ticker = Ticker::every(Duration::from_secs(5));
     loop {
-        // CW: A goes low, while B is high
-        // CCW: B goes low, while A is high
-        let new_a_level = a.get_level();
-        let new_b_level = b.get_level();
-
-        let a_falling_edge = a_level == Level::High && new_a_level == Level::Low;
-        let b_falling_edge = b_level == Level::High && new_b_level == Level::Low;
-        if a_falling_edge && b_level == Level::High {
-            info!("CW ⭮");
-        } else if b_falling_edge && a_level == Level::High {
-            info!("CCW ⭯");
-        }
-
-        a_level = new_a_level;
-        b_level = new_b_level;
-
         ticker.next().await;
+        let pa4_reading = adc.read(&mut pa4).await;
+        let pa4_millivolts = convert_to_millivolts(pa4_reading);
+
+        let calib_24v_divider = 23.6f32 / 2.31f32;
+        let measurement_24v = pa4_millivolts * calib_24v_divider;
+
+        info!(
+            "PA4: {} V -> +24V = {} V",
+            pa4_millivolts / 1000f32,
+            measurement_24v / 1000f32
+        );
     }
 }

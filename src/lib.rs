@@ -1,7 +1,9 @@
 #![no_main]
 #![no_std]
 
+pub mod config;
 pub mod debounce;
+pub mod tasks;
 
 use cortex_m_semihosting::debug;
 

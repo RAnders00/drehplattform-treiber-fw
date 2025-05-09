@@ -1,6 +1,5 @@
 use embassy_stm32::{exti::ExtiInput, gpio::Level};
 use embassy_time::{Duration, Instant, Timer};
-use defmt::*;
 
 /// Debounces an EXTI input pin (input with interrupt).
 ///
