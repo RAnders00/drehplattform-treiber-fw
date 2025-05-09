@@ -1,0 +1,11 @@
+#!/bin/sh
+set -e
+
+# This script runs probe-rs attach to get the log output from an already running device without restarting or reprogramming it.
+
+target_file="target/thumbv7em-none-eabihf/debug/drehplattform-treiber-fw"
+if [ ! -f "$target_file" ]; then
+    cargo build
+fi
+
+probe-rs attach --chip STM32F303RE --log-format '{L} {s}' target/thumbv7em-none-eabihf/debug/drehplattform-treiber-fw
