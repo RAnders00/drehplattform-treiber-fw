@@ -1,11 +1,12 @@
+use defmt::*;
 use embassy_futures::select::{select, Either};
 use embassy_stm32::{
     gpio::{Level, Output, Speed},
     peripherals,
 };
-use embassy_sync::{blocking_mutex::raw::ThreadModeRawMutex, channel::Channel};
+use embassy_sync::{blocking_mutex::raw::CriticalSectionRawMutex, channel::Channel};
 use embassy_time::Ticker;
-use defmt::*;
+use num_traits::float::FloatCore;
 
 use super::main::{MainTaskMessage, MAIN_TASK_MESSAGES};
 
@@ -16,7 +17,8 @@ pub enum MotorTaskMessage {
     SetEnable { enable_motor: bool },
 }
 
-pub static MOTOR_TASK_MESSAGES: Channel<ThreadModeRawMutex, MotorTaskMessage, 4> = Channel::new();
+pub static MOTOR_TASK_MESSAGES: Channel<CriticalSectionRawMutex, MotorTaskMessage, 4> =
+    Channel::new();
 
 struct MotorTask {
     // Hardware
@@ -122,7 +124,10 @@ impl MotorTask {
         // Send position update to the main task
         // either if we are at the target position (abs(delta)==1, i.e. the last step)
         // or periodically (sending one update per full step for now, could be a different approach as well)
-        if microsteps_delta == 1 || microsteps_delta == -1 || (self.microsteps_current % crate::config::rotation_platform::MOTOR_DRIVER_MICROSTEPS) == 0
+        if microsteps_delta == 1
+            || microsteps_delta == -1
+            || (self.microsteps_current % crate::config::rotation_platform::MOTOR_DRIVER_MICROSTEPS)
+                == 0
         {
             MAIN_TASK_MESSAGES
                 .send(MainTaskMessage::MotorPositionUpdate {
@@ -140,6 +145,21 @@ impl MotorTask {
         // Rising edge on STEP pin
         self.motor_step.set_high();
     }
+}
+
+pub fn angle_to_steps(angle: f32) -> i32 {
+    let steps_f32 = (crate::config::rotation_platform::MOTOR_DRIVER_MICROSTEPS as f32
+        * crate::config::rotation_platform::WORM_GEAR_DIVISOR as f32
+        * angle)
+        / crate::config::rotation_platform::STEP_ANGLE_DEGREES;
+
+    steps_f32.round() as i32
+}
+
+pub fn steps_to_angle(steps: i32) -> f32 {
+    (steps as f32 * crate::config::rotation_platform::STEP_ANGLE_DEGREES)
+        / (crate::config::rotation_platform::MOTOR_DRIVER_MICROSTEPS as f32
+            * crate::config::rotation_platform::WORM_GEAR_DIVISOR as f32)
 }
 
 #[embassy_executor::task]

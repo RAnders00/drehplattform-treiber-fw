@@ -3,7 +3,9 @@
 
 pub mod config;
 pub mod debounce;
+pub mod interrupts;
 pub mod tasks;
+pub mod utils;
 
 use cortex_m_semihosting::debug;
 

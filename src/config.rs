@@ -1,5 +1,18 @@
+pub mod buttons {
+    use embassy_time::Duration;
+
+    /// The driver illuminates the buttons for this long after startup to test the LEDs work.
+    pub const ILLUMINATION_TEST_DURATION: Duration = Duration::from_millis(500);
+}
+
 pub mod rotation_platform {
     use embassy_time::Duration;
+
+    /// Minimum possible value for all angle values in the system.
+    pub const MIN_ANGLE: f32 = -360f32;
+
+    /// Maximum possible value for all angle values in the system.
+    pub const MAX_ANGLE: f32 = 360f32;
 
     /// How many revolutions of the hand crank/motor are needed for one full
     /// revolution of the rotation platform.
@@ -14,7 +27,7 @@ pub mod rotation_platform {
 
     /// Determines the speed of the stepper motor. This is the time
     /// between two rising edges of the step signal.
-    pub const STEP_DELAY: Duration = Duration::from_micros(150);
+    pub const STEP_DELAY: Duration = Duration::from_micros(200);
 
     /// Due to various factors the resulting rotation of the platform
     /// might not have the correct direction. This constant can be set to
