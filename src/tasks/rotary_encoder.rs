@@ -8,7 +8,7 @@ use embassy_time::{Duration, Ticker};
 
 use crate::{
     debounce::DebouncedExtiInput,
-    tasks::main::{MainTaskMessage, MAIN_TASK_MESSAGES},
+    tasks::main::{MAIN_TASK_MESSAGES, MainTaskMessage},
 };
 
 #[derive(defmt::Format)]

@@ -5,3 +5,4 @@ pub mod main;
 pub mod motor;
 pub mod rotary_encoder;
 pub mod uart;
+pub mod voltage;

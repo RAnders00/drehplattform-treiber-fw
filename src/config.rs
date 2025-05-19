@@ -34,3 +34,27 @@ pub mod rotation_platform {
     /// `true` to invert the direction of the rotation.
     pub const INVERT_ROTATION: bool = false;
 }
+
+pub mod voltage {
+    use embassy_time::Duration;
+
+    /// Lower limit for the input voltage that we permit.
+    /// Beyond this limit, the motor drive is disabled and an error message
+    /// is displayed on the screen.
+    pub const MIN_PERMISSIBLE_VOLTAGE: f32 = 21.6f32; // 24V - 10%
+
+    /// Upper limit for the input voltage that we permit.
+    /// Beyond this limit, the motor drive is disabled and an error message
+    /// is displayed on the screen.
+    pub const MAX_PERMISSIBLE_VOLTAGE: f32 = 26.4f32; // 24V + 10%
+
+    /// The voltage divider (R6 + R7) needs to be measured manually to
+    /// improve the accuracy of the measurements.
+    /// Enter the ratio that the voltage divider actually realizes by
+    /// measuring input voltage and the output voltage of the divider,
+    /// then enter the ratio here as the calibration value.
+    pub const DIVIDER_RATIO_CALIBRATION: f32 = 2.31f32 / 23.6f32;
+
+    /// Sample the input voltage and update the GUI on this interval.
+    pub const SAMPLE_INTERVAL: Duration = Duration::from_millis(1000);
+}

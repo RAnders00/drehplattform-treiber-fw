@@ -7,6 +7,7 @@ use drehplattform_treiber_fw::tasks::{
         enable_btn_input_task, enable_btn_output_task, zero_btn_input_task, zero_btn_output_task,
     },
     gui::gui_task,
+    voltage::voltage_monitor_task,
 };
 use drehplattform_treiber_fw::tasks::{
     lcd_backlight::lcd_backlight_task, motor::motor_task, uart::uart_tasks,
@@ -96,6 +97,7 @@ fn main() -> ! {
     let (tx_task, rx_task) = uart_tasks(p.USART1, p.PA10, p.PA9, p.DMA1_CH4, p.DMA1_CH5);
     spawner_med.must_spawn(tx_task);
     spawner_med.must_spawn(rx_task);
+    spawner_med.must_spawn(voltage_monitor_task(p.ADC2, p.PA4));
 
     // Low priority executor: runs in thread mode, using WFE/SEV
     let executor_low = EXECUTOR_LOW.init(Executor::new());

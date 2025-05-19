@@ -11,7 +11,7 @@ use embassy_stm32::{
 use embassy_sync::{blocking_mutex::raw::CriticalSectionRawMutex, signal::Signal};
 use embassy_time::Delay;
 use embedded_graphics::{
-    mono_font::{iso_8859_1::FONT_10X20, MonoTextStyle, MonoTextStyleBuilder},
+    mono_font::{MonoTextStyle, MonoTextStyleBuilder, iso_8859_1::FONT_10X20},
     pixelcolor::Rgb565,
     prelude::*,
     primitives::{PrimitiveStyle, Rectangle, Triangle},
@@ -34,6 +34,11 @@ const TEXT_STYLE_SELECTED: MonoTextStyle<'static, Rgb565> = MonoTextStyleBuilder
     .text_color(Rgb565::BLACK)
     .background_color(Rgb565::WHITE)
     .build();
+const TEXT_STYLE_ERROR: MonoTextStyle<'static, Rgb565> = MonoTextStyleBuilder::new()
+    .font(&FONT_10X20)
+    .text_color(Rgb565::RED)
+    .background_color(Rgb565::BLACK)
+    .build();
 
 pub static GUI_STATE: Signal<CriticalSectionRawMutex, GuiState> = Signal::new();
 
@@ -47,14 +52,14 @@ pub struct GuiState {
     pub angle_minimum: f32,
     /// Safety maximum limit.
     pub angle_maximum: f32,
-    /// Voltage on the +24V input.
-    pub voltage_in: f32,
+    /// Voltage on the +24V input, in Volts. `None` initially, until the first sample is ready.
+    pub last_voltage_sample: Option<f32>,
+    /// Whether `last_voltage_sample` was outside the permitted range.
+    pub voltage_lockout: bool,
     /// true if user inputs are currently locked through the remote control interface
     pub user_interface_locked: bool,
     /// true if `angle_target` and `angle_current` are currently zero
     pub zeroed: bool,
-    /// true if the device is currently disabled because the input voltage is too low or too high
-    pub voltage_error: bool,
     /// The field that will be edited when the rotary encoder is turned.
     pub currently_editing: CurrentlyEditing,
 }
@@ -76,11 +81,13 @@ impl CurrentlyEditing {
     }
 }
 
+type LcdReset = Output<'static>;
+type LcdSlaveSelect = Output<'static>;
+type DataCommandSignal = Output<'static>;
+type LcdSpiDevice = ExclusiveDevice<Spi<'static, Async>, LcdSlaveSelect, Delay>;
+
 struct GuiTask {
-    lcd: Ili9341<
-        SPIInterface<ExclusiveDevice<Spi<'static, Async>, Output<'static>, Delay>, Output<'static>>,
-        Output<'static>,
-    >,
+    lcd: Ili9341<SPIInterface<LcdSpiDevice, DataCommandSignal>, LcdReset>,
 }
 
 impl GuiTask {
@@ -98,9 +105,9 @@ impl GuiTask {
         let lcd_dc_pin = pb1; // GPIO Output
         let lcd_rst_pin = pb15; // GPIO Output
         let lcd_sck_pin = pc10; // SPI3_SCK
-                                // SPI3 is connected to the APB1 bus (see RM0361 Table 3), which runs at 36 MHz
-                                // (72 MHz SYSCLK -> /1 AHB Prescaler = 72 MHz HCLK -> /2 APHB1 Prescaler = 36 MHz PCLK1)
-                                // This is the maximum possible frequency for SPI3/APB1.
+        // SPI3 is connected to the APB1 bus (see RM0361 Table 3), which runs at 36 MHz
+        // (72 MHz SYSCLK -> /1 AHB Prescaler = 72 MHz HCLK -> /2 APHB1 Prescaler = 36 MHz PCLK1)
+        // This is the maximum possible frequency for SPI3/APB1.
 
         let mut lcd_spi_config = embassy_stm32::spi::Config::default();
         // The ILI6341 specifies a minimum clock period of 150ns (= max. 6.67 MHz SCK)
@@ -290,7 +297,9 @@ impl GuiTask {
             Text::new(
                 &target_angle_str,
                 Point { x: 180, y: 89 },
-                if gui_state.currently_editing == CurrentlyEditing::AngleTarget {
+                if gui_state.currently_editing == CurrentlyEditing::AngleTarget
+                    && !gui_state.user_interface_locked
+                {
                     TEXT_STYLE_SELECTED
                 } else {
                     TEXT_STYLE_NORMAL
@@ -327,7 +336,9 @@ impl GuiTask {
             Text::new(
                 &min_str,
                 Point { x: 60, y: 134 },
-                if gui_state.currently_editing == CurrentlyEditing::AngleMinimum {
+                if gui_state.currently_editing == CurrentlyEditing::AngleMinimum
+                    && !gui_state.user_interface_locked
+                {
                     TEXT_STYLE_SELECTED
                 } else {
                     TEXT_STYLE_NORMAL
@@ -355,7 +366,9 @@ impl GuiTask {
             Text::new(
                 &max_str,
                 Point { x: 220, y: 134 },
-                if gui_state.currently_editing == CurrentlyEditing::AngleMaximum {
+                if gui_state.currently_editing == CurrentlyEditing::AngleMaximum
+                    && !gui_state.user_interface_locked
+                {
                     TEXT_STYLE_SELECTED
                 } else {
                     TEXT_STYLE_NORMAL
@@ -363,6 +376,67 @@ impl GuiTask {
             )
             .draw(&mut self.lcd),
             "drawing max_str"
+        );
+
+        // Voltage input line
+        let mut uin_str: String<21> = String::new();
+        if let Some(voltage) = gui_state.last_voltage_sample {
+            expect!(
+                core::write!(uin_str, "Uin:{} V (      )", PaddedF32::<6>(voltage)),
+                "formatting uin_str"
+            );
+        } else {
+            expect!(
+                uin_str.write_str("Uin: ??.?? V (      )"),
+                "setting uin_str"
+            );
+        }
+        expect!(
+            Text::new(&uin_str, Point { x: 10, y: 164 }, TEXT_STYLE_NORMAL).draw(&mut self.lcd),
+            "drawing uin_str"
+        );
+
+        let voltage_lockout_str = if gui_state.voltage_lockout {
+            "Fehler"
+        } else {
+            "  OK"
+        };
+        expect!(
+            Text::new(
+                voltage_lockout_str,
+                Point { x: 150, y: 164 },
+                if gui_state.voltage_lockout {
+                    TEXT_STYLE_ERROR
+                } else {
+                    TEXT_STYLE_NORMAL
+                }
+            )
+            .draw(&mut self.lcd),
+            "drawing voltage_lockout_str"
+        );
+
+        expect!(
+            Text::new(
+                "Lokale Bedienung",
+                Point { x: 10, y: 197 },
+                TEXT_STYLE_NORMAL
+            )
+            .draw(&mut self.lcd),
+            "drawing Lokale Bedienung"
+        );
+
+        expect!(
+            Text::new(
+                if gui_state.user_interface_locked {
+                    "gesperrt   "
+                } else {
+                    "freigegeben"
+                },
+                Point { x: 180, y: 197 },
+                TEXT_STYLE_NORMAL
+            )
+            .draw(&mut self.lcd),
+            "drawing gesperrt/freigegeben"
         );
     }
 

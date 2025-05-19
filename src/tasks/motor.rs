@@ -1,5 +1,5 @@
 use defmt::*;
-use embassy_futures::select::{select, Either};
+use embassy_futures::select::{Either, select};
 use embassy_stm32::{
     gpio::{Level, Output, Speed},
     peripherals,
@@ -8,7 +8,7 @@ use embassy_sync::{blocking_mutex::raw::CriticalSectionRawMutex, channel::Channe
 use embassy_time::Ticker;
 use num_traits::float::FloatCore;
 
-use super::main::{MainTaskMessage, MAIN_TASK_MESSAGES};
+use super::main::{MAIN_TASK_MESSAGES, MainTaskMessage};
 
 #[derive(defmt::Format)]
 pub enum MotorTaskMessage {

@@ -1,14 +1,15 @@
 use embassy_stm32::{
+    Peripheral,
     exti::ExtiInput,
     gpio::{Level, Output, Pin, Speed},
-    peripherals, Peripheral,
+    peripherals,
 };
 use embassy_sync::{blocking_mutex::raw::CriticalSectionRawMutex, signal::Signal};
 use embassy_time::{Duration, Timer};
 
 use crate::debounce::DebouncedExtiInput;
 
-use super::main::{MainTaskMessage, MAIN_TASK_MESSAGES};
+use super::main::{MAIN_TASK_MESSAGES, MainTaskMessage};
 
 static ZERO_BTN_LED_STATE: Signal<CriticalSectionRawMutex, bool> = Signal::new();
 static ENABLE_MOTOR_BTN_LED_STATE: Signal<CriticalSectionRawMutex, bool> = Signal::new();
