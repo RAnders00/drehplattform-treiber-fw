@@ -18,10 +18,10 @@ use drehplattform_treiber_fw::{
 
 use defmt::*;
 use embassy_executor::{Executor, InterruptExecutor};
+use embassy_stm32::Config;
 use embassy_stm32::interrupt;
 use embassy_stm32::interrupt::{InterruptExt, Priority};
 use embassy_stm32::time::mhz;
-use embassy_stm32::Config;
 use static_cell::StaticCell;
 
 static EXECUTOR_HIGH: InterruptExecutor = InterruptExecutor::new();
@@ -29,13 +29,13 @@ static EXECUTOR_MED: InterruptExecutor = InterruptExecutor::new();
 static EXECUTOR_LOW: StaticCell<Executor> = StaticCell::new();
 
 #[interrupt]
-unsafe fn UART4() {
-    EXECUTOR_HIGH.on_interrupt()
+fn UART4() {
+    unsafe { EXECUTOR_HIGH.on_interrupt() }
 }
 
 #[interrupt]
-unsafe fn UART5() {
-    EXECUTOR_MED.on_interrupt()
+fn UART5() {
+    unsafe { EXECUTOR_MED.on_interrupt() }
 }
 
 #[entry]
