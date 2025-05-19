@@ -7,6 +7,7 @@ use drehplattform_treiber_fw::tasks::{
         enable_btn_input_task, enable_btn_output_task, zero_btn_input_task, zero_btn_output_task,
     },
     gui::gui_task,
+    scpi::scpi_task,
     voltage::voltage_monitor_task,
 };
 use drehplattform_treiber_fw::tasks::{
@@ -98,6 +99,7 @@ fn main() -> ! {
     spawner_med.must_spawn(tx_task);
     spawner_med.must_spawn(rx_task);
     spawner_med.must_spawn(voltage_monitor_task(p.ADC2, p.PA4));
+    spawner_med.must_spawn(scpi_task());
 
     // Low priority executor: runs in thread mode, using WFE/SEV
     let executor_low = EXECUTOR_LOW.init(Executor::new());

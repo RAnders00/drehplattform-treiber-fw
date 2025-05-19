@@ -35,6 +35,7 @@ pub enum MainTaskMessage {
         /// The +24V input voltage (in Volts)
         voltage: f32,
     },
+    SetUserInterfaceLocked(bool),
 }
 
 struct MainTask {
@@ -198,6 +199,10 @@ impl MainTask {
             MainTaskMessage::InputVoltageSampled { voltage } => {
                 self.last_voltage_sample = Some(voltage);
                 self.update_enabled().await;
+                self.update_gui();
+            }
+            MainTaskMessage::SetUserInterfaceLocked(locked) => {
+                self.user_interface_locked = locked;
                 self.update_gui();
             }
         }

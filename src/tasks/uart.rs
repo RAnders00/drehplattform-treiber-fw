@@ -6,13 +6,14 @@ use embassy_stm32::{
     peripherals,
     usart::{Uart, UartRx, UartTx},
 };
-use embassy_sync::{blocking_mutex::raw::CriticalSectionRawMutex, channel::Channel, pipe::Pipe};
+use embassy_sync::{blocking_mutex::raw::CriticalSectionRawMutex, pipe::Pipe};
 use heapless::Vec;
 
-static UART_TX_DATA: Pipe<CriticalSectionRawMutex, 128> = Pipe::new();
-const MAX_RX_COMMAND_LENGTH: usize = 128;
-static UART_RX_DATA: Channel<CriticalSectionRawMutex, Vec<u8, MAX_RX_COMMAND_LENGTH>, 4> =
-    Channel::new();
+use crate::tasks::scpi::UART_RX_DATA;
+
+use super::scpi::MAX_RX_COMMAND_LENGTH;
+
+pub static UART_TX_DATA: Pipe<CriticalSectionRawMutex, 128> = Pipe::new();
 
 struct UartTxTask {
     tx: UartTx<'static, Async>,
@@ -27,6 +28,10 @@ impl UartTxTask {
         let mut buf = [0u8; 128];
         loop {
             let num_read = UART_TX_DATA.read(&mut buf).await;
+            defmt::info!(
+                "UART: Tx {}",
+                defmt::Display2Format(BStr::new(&buf[..num_read]))
+            );
             if let Err(e) = self.tx.write(&buf[..num_read]).await {
                 error!("UART Tx Error: {:?}", e);
             }
@@ -116,7 +121,7 @@ impl UartRxTask {
 
                         let line =
                             Vec::<u8, MAX_RX_COMMAND_LENGTH>::from_slice(maybe_utf8_slice).unwrap();
-                        info!("UART: < {}", defmt::Display2Format(BStr::new(&line)));
+                        info!("UART: Rx {}", defmt::Display2Format(BStr::new(&line)));
                         UART_RX_DATA.send(line).await;
                     }
 

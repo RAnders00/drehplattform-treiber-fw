@@ -4,5 +4,6 @@ pub mod lcd_backlight;
 pub mod main;
 pub mod motor;
 pub mod rotary_encoder;
+pub mod scpi;
 pub mod uart;
 pub mod voltage;
