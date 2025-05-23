@@ -58,3 +58,12 @@ pub mod voltage {
     /// Sample the input voltage and update the GUI on this interval.
     pub const SAMPLE_INTERVAL: Duration = Duration::from_millis(1000);
 }
+
+/// Configuration settings related to the SCPI-like remote control interface.
+pub mod scpi {
+    /// Response to `*IDN?`
+    pub const IDN_STRING: &str = concat!(
+        "HTW Dresden,Drehplattform-Treiber,0001,",
+        env!("CARGO_PKG_VERSION")
+    );
+}

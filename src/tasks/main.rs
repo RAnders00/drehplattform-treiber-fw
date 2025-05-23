@@ -5,6 +5,7 @@ use num_traits::float::FloatCore;
 use crate::tasks::{
     button::ButtonName,
     motor::{angle_to_steps, steps_to_angle},
+    scpi::{MAIN_TASK_STATE_FOR_SCPI_TASK, MainTaskStateForScpiTask},
 };
 
 use super::{
@@ -35,7 +36,24 @@ pub enum MainTaskMessage {
         /// The +24V input voltage (in Volts)
         voltage: f32,
     },
+    /// Asks the main task to send a current copy of the main task's state to
+    /// `MAIN_TASK_STATE_FOR_SCPI_TASK`. This is sent to the main task after
+    /// receiving any command via UART, so that the command handlers can reference
+    /// the current main task's state.
+    SendStateUpdateToScpiTask,
     SetUserInterfaceLocked(bool),
+    /// Set `angle_target` to this value. Note: The passed value can be out of the valid bounds,
+    /// (however, Infinity, subnormal numbers and NaN should *not* be passed).
+    /// `MainTask` will clamp it to valid bounds if it is not valid.
+    SetAngleTarget(f32),
+    /// Set `angle_minimum` to this value. Note: The passed value can be out of the valid bounds,
+    /// (however, Infinity, subnormal numbers and NaN should *not* be passed).
+    /// `MainTask` will clamp it to valid bounds if it is not valid.
+    SetAngleMinimum(f32),
+    /// Set `angle_maximum` to this value. Note: The passed value can be out of the valid bounds,
+    /// (however, Infinity, subnormal numbers and NaN should *not* be passed).
+    /// `MainTask` will clamp it to valid bounds if it is not valid.
+    SetAngleMaximum(f32),
 }
 
 struct MainTask {
@@ -47,9 +65,6 @@ struct MainTask {
 
     angle_minimum: f32,
     angle_maximum: f32,
-
-    /// true if `motor_microsteps_current` and `motor_microsteps_target` are currently zero
-    pub zeroed: bool,
 
     /// Whether the green motor enable button is currently pressed, i.e. the user
     /// wants the motor to be enabled.
@@ -78,7 +93,6 @@ impl MainTask {
             motor_microsteps_current: 0,
             angle_minimum: crate::config::rotation_platform::MIN_ANGLE,
             angle_maximum: crate::config::rotation_platform::MAX_ANGLE,
-            zeroed: true,
             motor_enable_wanted: false,
             motor_enable: false,
             last_voltage_sample: None,
@@ -144,8 +158,7 @@ impl MainTask {
                     }
                 }
 
-                // Clamp the current angle target to the potential new limits,
-                // or if we edited the angle target, ensure it does not go beyond the limits
+                // Clamp the current angle target to the potential new limits.
                 self.angle_target = self
                     .angle_target
                     .clamp(self.angle_minimum, self.angle_maximum);
@@ -205,12 +218,85 @@ impl MainTask {
                 self.user_interface_locked = locked;
                 self.update_gui();
             }
+            MainTaskMessage::SendStateUpdateToScpiTask => {
+                MAIN_TASK_STATE_FOR_SCPI_TASK.signal(MainTaskStateForScpiTask {
+                    angle_target: self.angle_target,
+                    motor_microsteps_target: self.motor_microsteps_target,
+                    angle_current: self.angle_current,
+                    motor_microsteps_current: self.motor_microsteps_current,
+                    angle_minimum: self.angle_minimum,
+                    angle_maximum: self.angle_maximum,
+                    motor_enable: self.motor_enable,
+                    user_interface_locked: self.user_interface_locked
+                });
+            }
+            MainTaskMessage::SetAngleTarget(new_angle_target) => {
+                self.angle_target = new_angle_target.clamp(self.angle_minimum, self.angle_maximum);
+                self.motor_microsteps_target = angle_to_steps(self.angle_target);
+                MOTOR_TASK_MESSAGES
+                    .send(MotorTaskMessage::UpdateTarget {
+                        microsteps_target: self.motor_microsteps_target,
+                    })
+                    .await;
+                self.update_zeroed();
+                self.update_gui();
+            }
+            MainTaskMessage::SetAngleMinimum(new_angle_minimum) => {
+                self.angle_minimum = new_angle_minimum.clamp(
+                    crate::config::rotation_platform::MIN_ANGLE,
+                    crate::config::rotation_platform::MAX_ANGLE,
+                );
+
+                if self.angle_maximum < self.angle_minimum {
+                    self.angle_maximum = self.angle_minimum;
+                }
+
+                // Clamp the current angle target to the new limits,
+                // or if we edited the angle target, ensure it does not go beyond the limits
+                self.angle_target = self
+                    .angle_target
+                    .clamp(self.angle_minimum, self.angle_maximum);
+
+                self.motor_microsteps_target = angle_to_steps(self.angle_target);
+                MOTOR_TASK_MESSAGES
+                    .send(MotorTaskMessage::UpdateTarget {
+                        microsteps_target: self.motor_microsteps_target,
+                    })
+                    .await;
+                self.update_zeroed();
+                self.update_gui();
+            }
+            MainTaskMessage::SetAngleMaximum(new_angle_maximum) => {
+                self.angle_maximum = new_angle_maximum.clamp(
+                    crate::config::rotation_platform::MIN_ANGLE,
+                    crate::config::rotation_platform::MAX_ANGLE,
+                );
+
+                if self.angle_maximum < self.angle_minimum {
+                    self.angle_minimum = self.angle_maximum;
+                }
+
+                // Clamp the current angle target to the new limits,
+                // or if we edited the angle target, ensure it does not go beyond the limits
+                self.angle_target = self
+                    .angle_target
+                    .clamp(self.angle_minimum, self.angle_maximum);
+
+                self.motor_microsteps_target = angle_to_steps(self.angle_target);
+                MOTOR_TASK_MESSAGES
+                    .send(MotorTaskMessage::UpdateTarget {
+                        microsteps_target: self.motor_microsteps_target,
+                    })
+                    .await;
+                self.update_zeroed();
+                self.update_gui();
+            }
         }
     }
 
     fn update_zeroed(&mut self) {
-        self.zeroed = self.motor_microsteps_current == 0 && self.motor_microsteps_target == 0;
-        ButtonName::Zero.led_state_signal().signal(self.zeroed);
+        let zeroed = self.motor_microsteps_current == 0 && self.motor_microsteps_target == 0;
+        ButtonName::Zero.led_state_signal().signal(zeroed);
     }
 
     async fn update_enabled(&mut self) {
@@ -262,7 +348,7 @@ impl MainTask {
             last_voltage_sample: self.last_voltage_sample,
             voltage_lockout: self.voltage_lockout,
             user_interface_locked: self.user_interface_locked,
-            zeroed: self.zeroed,
+            zeroed: self.motor_microsteps_current == 0 && self.motor_microsteps_target == 0,
             currently_editing: self.currently_editing,
         };
 
