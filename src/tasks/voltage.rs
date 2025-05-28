@@ -3,7 +3,7 @@ use embassy_stm32::{
     adc::{ADC_MAX, Adc, SampleTime, VDDA_CALIB_MV, Vref},
     peripherals,
 };
-use embassy_time::Ticker;
+use embassy_time::{Delay, Duration, Ticker, Timer};
 
 use crate::{
     interrupts::Irqs,
@@ -24,6 +24,10 @@ pub async fn voltage_monitor_task(adc2: peripherals::ADC2, mut pa4: peripherals:
     let vrefint_cal = Vref.value();
     // We then take a reading of Vrefint ourselves:
     let mut vrefint = adc.enable_vref();
+
+    // Wait for Vrefint to become stable...
+    Timer::after(Duration::from_millis(500)).await;
+
     // According to the datasheet (STM32F303RE, section 6.3.4), we must
     // sample for at least 2.2µs
     // 72 MHz * 2.2µs = 158 clock cycles at least (we choose 601.5 cycles, because

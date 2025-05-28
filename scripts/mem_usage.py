@@ -22,7 +22,7 @@ except subprocess.CalledProcessError as e:
     sys.exit(1)
 
 # === Parse section sizes ===
-flash_sections = {'.text', '.rodata', '.data'}
+flash_sections = {'.text', '.rodata', '.data', '.flash_filesystem'}
 sram_sections = {'.data', '.bss'}
 
 flash_used = 0
@@ -37,8 +37,10 @@ for line in output.splitlines():
         size = int(match.group(2), 16)
         if section in flash_sections:
             flash_used += size
-        if section in sram_sections:
+        elif section in sram_sections:
             sram_used += size
+        else:
+            print("Ignoring section: {section}", section)
 
 # === Report ===
 def percent(part, total):

@@ -5,10 +5,7 @@ use cortex_m_rt::entry;
 use drehplattform_treiber_fw::tasks::{
     button::{
         enable_btn_input_task, enable_btn_output_task, zero_btn_input_task, zero_btn_output_task,
-    },
-    gui::gui_task,
-    scpi::scpi_task,
-    voltage::voltage_monitor_task,
+    }, gui::gui_task, persistence::persistence_task, scpi::scpi_task, voltage::voltage_monitor_task
 };
 use drehplattform_treiber_fw::tasks::{
     lcd_backlight::lcd_backlight_task, motor::motor_task, uart::uart_tasks,
@@ -45,9 +42,12 @@ fn main() -> ! {
     let mut config = Config::default();
     {
         use embassy_stm32::rcc::*;
-        // This makes use of the more precise 8 MHz external clock (HSE) provided by the onboard ST-Link
-        // compared to the internal less precise 8 MHz RC oscillator (HSI).
-        config.rcc.hsi = false;
+        // HSI = High-speed internal RC oscillator (8 MHz).
+        // We do not use this as the system clock, but this must still be enabled regardless.
+        // Reason: We use the flash, and RM0316 specifies in section 4.2.3:
+        // "For program and erase operations on the flash memory (write/erase), the internal RC
+        // oscillator (HSI) must be ON."
+        config.rcc.hsi = true;
         config.rcc.hse = Some(Hse {
             freq: mhz(8),
             mode: HseMode::Bypass,
@@ -59,6 +59,8 @@ fn main() -> ! {
             mul: PllMul::MUL9,
         });
         // Use the output of this PLL as the system clock
+        // This makes use of the more precise 8 MHz external clock (HSE) provided by the onboard ST-Link
+        // compared to the internal less precise 8 MHz RC oscillator (HSI).
         config.rcc.sys = Sysclk::PLL1_P;
         // AHB and APB1 run at 72 MHz (max.), APB2 at 36 MHz (max.)
         config.rcc.ahb_pre = AHBPrescaler::DIV1;
@@ -107,5 +109,6 @@ fn main() -> ! {
         spawner_low.must_spawn(gui_task(
             p.PB5, p.PA15, p.PB1, p.PB15, p.PC10, p.SPI3, p.DMA2_CH2,
         ));
+        spawner_low.must_spawn(persistence_task(p.FLASH));
     });
 }

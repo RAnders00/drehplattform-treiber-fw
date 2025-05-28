@@ -67,3 +67,11 @@ pub mod scpi {
         env!("CARGO_PKG_VERSION")
     );
 }
+
+pub mod persistence {
+    /// How many pages of the MCU's flash should the embedded filesystem take up?
+    /// Note: More pages will result in longer lifetime, since the wear on the flash
+    /// will be spread across more pages.
+    /// A page is 2048 bytes in size on the STM32F303RE.
+    pub const FILESYSTEM_SIZE_PAGES: usize = 64;
+}

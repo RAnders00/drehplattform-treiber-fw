@@ -90,7 +90,7 @@ Vagrant.configure("2") do |config|
     apt-get update
     DEBIAN_FRONTEND=noninteractive apt-get dist-upgrade -y
     # usbutils for lsusb
-    DEBIAN_FRONTEND=noninteractive apt-get install -y git curl usbutils
+    DEBIAN_FRONTEND=noninteractive apt-get install -y git curl usbutils clang-14 arm-none-eabi-gcc
     DEBIAN_FRONTEND=noninteractive apt-get autoremove -y
     apt-get clean -y
 

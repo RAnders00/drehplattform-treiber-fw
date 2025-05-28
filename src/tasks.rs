@@ -3,6 +3,7 @@ pub mod gui;
 pub mod lcd_backlight;
 pub mod main;
 pub mod motor;
+pub mod persistence;
 pub mod rotary_encoder;
 pub mod scpi;
 pub mod uart;
