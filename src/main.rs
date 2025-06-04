@@ -5,7 +5,11 @@ use cortex_m_rt::entry;
 use drehplattform_treiber_fw::tasks::{
     button::{
         enable_btn_input_task, enable_btn_output_task, zero_btn_input_task, zero_btn_output_task,
-    }, gui::gui_task, persistence::persistence_task, scpi::scpi_task, voltage::voltage_monitor_task
+    },
+    gui::gui_task,
+    persistence::persistence_task,
+    scpi::scpi_task,
+    voltage::voltage_monitor_task,
 };
 use drehplattform_treiber_fw::tasks::{
     lcd_backlight::lcd_backlight_task, motor::motor_task, uart::uart_tasks,

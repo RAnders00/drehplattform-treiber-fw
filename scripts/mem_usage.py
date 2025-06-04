@@ -49,3 +49,8 @@ def percent(part, total):
 print(f"\nMemory Usage for {BINARY_NAME} ({BUILD_TYPE}):\n")
 print(f"Flash: {flash_used} / {FLASH_SIZE} bytes ({percent(flash_used, FLASH_SIZE)})")
 print(f"SRAM : {sram_used} / {SRAM_SIZE} bytes ({percent(sram_used, SRAM_SIZE)})")
+
+flash_remaining = FLASH_SIZE - flash_used
+flash_pages_probably_remaining = int(flash_remaining / 2048)
+if flash_pages_probably_remaining > 0:
+    print(f"\nThe filesystem could probably be expanded by {flash_pages_probably_remaining} more pages.")

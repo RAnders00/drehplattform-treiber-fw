@@ -12,12 +12,24 @@ use super::main::{MAIN_TASK_MESSAGES, MainTaskMessage};
 
 #[derive(defmt::Format)]
 pub enum MotorTaskMessage {
-    UpdateTarget { microsteps_target: i32 },
+    /// The motor task is being told to move the motor to this position.
+    UpdateTarget {
+        microsteps_target: i32,
+    },
+    /// Update both the target and the current microsteps.
+    /// This is used at boot of the driver to restore the last position
+    /// before shutdown
+    UpdateTargetAndCurrent {
+        microsteps_target: i32,
+        microsteps_current: i32,
+    },
     Zero,
-    SetEnable { enable_motor: bool },
+    SetEnable {
+        enable_motor: bool,
+    },
 }
 
-pub static MOTOR_TASK_MESSAGES: Channel<CriticalSectionRawMutex, MotorTaskMessage, 4> =
+pub static MOTOR_TASK_MESSAGES: Channel<CriticalSectionRawMutex, MotorTaskMessage, 32> =
     Channel::new();
 
 struct MotorTask {
@@ -72,6 +84,13 @@ impl MotorTask {
                 microsteps_target: new_microsteps_target,
             } => {
                 self.microsteps_target = new_microsteps_target;
+            }
+            MotorTaskMessage::UpdateTargetAndCurrent {
+                microsteps_target,
+                microsteps_current,
+            } => {
+                self.microsteps_target = microsteps_target;
+                self.microsteps_current = microsteps_current;
             }
             MotorTaskMessage::Zero => {
                 self.microsteps_target = 0;
@@ -129,11 +148,15 @@ impl MotorTask {
             || (self.microsteps_current % crate::config::rotation_platform::MOTOR_DRIVER_MICROSTEPS)
                 == 0
         {
-            MAIN_TASK_MESSAGES
-                .send(MainTaskMessage::MotorPositionUpdate {
-                    microsteps: self.microsteps_current,
-                })
-                .await;
+            let send_result = MAIN_TASK_MESSAGES.try_send(MainTaskMessage::MotorPositionUpdate {
+                microsteps: self.microsteps_current,
+            });
+
+            if send_result.is_err() {
+                warn!(
+                    "From motor task: Cannot update position in main task (message queue is full)"
+                );
+            }
         }
 
         // Set DIR pin and begin a pulse on the STEP pin

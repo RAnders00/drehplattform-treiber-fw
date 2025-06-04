@@ -3,7 +3,7 @@ use embassy_stm32::{
     adc::{ADC_MAX, Adc, SampleTime, VDDA_CALIB_MV, Vref},
     peripherals,
 };
-use embassy_time::{Delay, Duration, Ticker, Timer};
+use embassy_time::{Duration, Ticker, Timer};
 
 use crate::{
     interrupts::Irqs,

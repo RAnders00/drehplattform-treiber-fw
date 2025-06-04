@@ -5,6 +5,7 @@ use num_traits::float::FloatCore;
 use crate::tasks::{
     button::ButtonName,
     motor::{angle_to_steps, steps_to_angle},
+    persistence::{PERSISTENCE_TASK_MESSAGES, PersistenceTaskMessage},
     scpi::{MAIN_TASK_STATE_FOR_SCPI_TASK, MainTaskStateForScpiTask},
 };
 
@@ -15,7 +16,7 @@ use super::{
     rotary_encoder::{self, Direction},
 };
 
-pub static MAIN_TASK_MESSAGES: Channel<CriticalSectionRawMutex, MainTaskMessage, 8> =
+pub static MAIN_TASK_MESSAGES: Channel<CriticalSectionRawMutex, MainTaskMessage, 128> =
     Channel::new();
 
 #[derive(defmt::Format)]
@@ -54,6 +55,14 @@ pub enum MainTaskMessage {
     /// (however, Infinity, subnormal numbers and NaN should *not* be passed).
     /// `MainTask` will clamp it to valid bounds if it is not valid.
     SetAngleMaximum(f32),
+
+    /// The persistence task has loaded initial values for these parameters from the last use
+    /// after being asked to do so via `PersistenceTaskMessage::RecallAll`.
+    InitialValuesFromnPersistence {
+        current_microsteps: i32,
+        angle_minimum: f32,
+        angle_maximum: f32,
+    },
 }
 
 struct MainTask {
@@ -107,6 +116,9 @@ impl MainTask {
         self.update_enabled().await;
         self.update_gui();
         LCD_BACKLIGHT_BRIGHTNESS.signal(100);
+        PERSISTENCE_TASK_MESSAGES
+            .send(PersistenceTaskMessage::RecallAll)
+            .await;
         loop {
             let message = MAIN_TASK_MESSAGES.receive().await;
 
@@ -123,6 +135,12 @@ impl MainTask {
                 self.angle_current = steps_to_angle(microsteps);
                 self.update_zeroed();
                 self.update_gui();
+
+                if self.motor_microsteps_current == self.motor_microsteps_target {
+                    PERSISTENCE_TASK_MESSAGES
+                        .send(PersistenceTaskMessage::SaveCurrentMicrosteps(microsteps))
+                        .await;
+                }
             }
             MainTaskMessage::RotaryEncoderTurned { direction } => {
                 if self.user_interface_locked {
@@ -169,6 +187,14 @@ impl MainTask {
                         microsteps_target: self.motor_microsteps_target,
                     })
                     .await;
+
+                PERSISTENCE_TASK_MESSAGES
+                    .send(PersistenceTaskMessage::SaveAngleMinimum(self.angle_minimum))
+                    .await;
+                PERSISTENCE_TASK_MESSAGES
+                    .send(PersistenceTaskMessage::SaveAngleMaximum(self.angle_maximum))
+                    .await;
+
                 self.update_zeroed();
                 self.update_gui();
             }
@@ -197,6 +223,19 @@ impl MainTask {
                 // -> this never breaks the self.gui_state.angle_maximum < self.gui_state.angle_minimum invariant
 
                 MOTOR_TASK_MESSAGES.send(MotorTaskMessage::Zero).await;
+
+                PERSISTENCE_TASK_MESSAGES
+                    .send(PersistenceTaskMessage::SaveCurrentMicrosteps(
+                        self.motor_microsteps_current,
+                    ))
+                    .await;
+                PERSISTENCE_TASK_MESSAGES
+                    .send(PersistenceTaskMessage::SaveAngleMinimum(self.angle_minimum))
+                    .await;
+                PERSISTENCE_TASK_MESSAGES
+                    .send(PersistenceTaskMessage::SaveAngleMaximum(self.angle_maximum))
+                    .await;
+
                 self.update_zeroed();
                 self.update_gui();
             }
@@ -227,7 +266,7 @@ impl MainTask {
                     angle_minimum: self.angle_minimum,
                     angle_maximum: self.angle_maximum,
                     motor_enable: self.motor_enable,
-                    user_interface_locked: self.user_interface_locked
+                    user_interface_locked: self.user_interface_locked,
                 });
             }
             MainTaskMessage::SetAngleTarget(new_angle_target) => {
@@ -263,6 +302,14 @@ impl MainTask {
                         microsteps_target: self.motor_microsteps_target,
                     })
                     .await;
+
+                PERSISTENCE_TASK_MESSAGES
+                    .send(PersistenceTaskMessage::SaveAngleMinimum(self.angle_minimum))
+                    .await;
+                PERSISTENCE_TASK_MESSAGES
+                    .send(PersistenceTaskMessage::SaveAngleMaximum(self.angle_maximum))
+                    .await;
+
                 self.update_zeroed();
                 self.update_gui();
             }
@@ -288,6 +335,100 @@ impl MainTask {
                         microsteps_target: self.motor_microsteps_target,
                     })
                     .await;
+
+                PERSISTENCE_TASK_MESSAGES
+                    .send(PersistenceTaskMessage::SaveAngleMinimum(self.angle_minimum))
+                    .await;
+                PERSISTENCE_TASK_MESSAGES
+                    .send(PersistenceTaskMessage::SaveAngleMaximum(self.angle_maximum))
+                    .await;
+
+                self.update_zeroed();
+                self.update_gui();
+            }
+            MainTaskMessage::InitialValuesFromnPersistence {
+                mut current_microsteps,
+                angle_minimum,
+                angle_maximum,
+            } => {
+                self.angle_target = steps_to_angle(current_microsteps);
+                let angle_target_clamped = self.angle_target.clamp(
+                    crate::config::rotation_platform::MIN_ANGLE,
+                    crate::config::rotation_platform::MAX_ANGLE,
+                );
+                if self.angle_target != angle_target_clamped {
+                    warn!(
+                        "The current_microsteps value from storage ({}) was invalid (out of MIN_ANGLE/MAX_ANGLE bounds). Clamping to valid range.",
+                        current_microsteps
+                    );
+                    self.angle_target = angle_target_clamped;
+                    current_microsteps = angle_to_steps(self.angle_target);
+                }
+                self.motor_microsteps_target = current_microsteps;
+
+                self.angle_current = self.angle_target;
+                self.motor_microsteps_current = current_microsteps;
+
+                self.angle_minimum = angle_minimum;
+                let angle_minimum_clamped = self.angle_minimum.clamp(
+                    crate::config::rotation_platform::MIN_ANGLE,
+                    crate::config::rotation_platform::MAX_ANGLE,
+                );
+                if self.angle_minimum != angle_minimum_clamped {
+                    warn!(
+                        "The angle_minimum value from storage ({}) was invalid (out of MIN_ANGLE/MAX_ANGLE bounds). Clamping to valid range.",
+                        self.angle_minimum
+                    );
+                    self.angle_minimum = angle_minimum_clamped;
+                }
+
+                self.angle_maximum = angle_maximum;
+                let angle_maximum_clamped = self.angle_maximum.clamp(
+                    crate::config::rotation_platform::MIN_ANGLE,
+                    crate::config::rotation_platform::MAX_ANGLE,
+                );
+                if self.angle_maximum != angle_maximum_clamped {
+                    warn!(
+                        "The angle_maximum value from storage ({}) was invalid (out of MIN_ANGLE/MAX_ANGLE bounds). Clamping to valid range.",
+                        self.angle_maximum
+                    );
+                    self.angle_maximum = angle_maximum_clamped;
+                }
+
+                if self.angle_maximum < self.angle_minimum {
+                    warn!(
+                        "angle_maximum was less than self.angle_minimum in storage. Correcting angle_minimum."
+                    );
+                    self.angle_minimum = self.angle_maximum;
+                }
+
+                // It is possible that the driver was shut off while there
+                // was a move going on to move back into the range delimited
+                // by angle_minimum/angle_maximum. In that case,
+                // our loaded position (self.angle_target & self.angle_current)
+                // will be OUTSIDE self.angle_minimum/self.angle_maximum by now.
+
+                // In this case, we move the target to be inside the safe zone,
+                // but do not move the current. This means that in this case,
+                // the driver will immediately begin wanting to move on startup.
+                let angle_target_clamped_to_safe_zone = self
+                    .angle_target
+                    .clamp(self.angle_minimum, self.angle_maximum);
+                if self.angle_target != angle_target_clamped_to_safe_zone {
+                    warn!(
+                        "The driver was last shut off while outside the safe zone (angle_minimum/angle_maximum). The driver will perform a move on boot to get back just inside the safe zone."
+                    );
+                    self.angle_target = angle_target_clamped_to_safe_zone;
+                    self.motor_microsteps_target = angle_to_steps(self.angle_target);
+                }
+
+                MOTOR_TASK_MESSAGES
+                    .send(MotorTaskMessage::UpdateTargetAndCurrent {
+                        microsteps_target: self.motor_microsteps_target,
+                        microsteps_current: self.motor_microsteps_current,
+                    })
+                    .await;
+
                 self.update_zeroed();
                 self.update_gui();
             }
