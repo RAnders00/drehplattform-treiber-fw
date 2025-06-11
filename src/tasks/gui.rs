@@ -192,9 +192,9 @@ impl GuiTask {
 
         expect!(
             Rectangle {
-                top_left: Point { x: 20, y: 43 },
+                top_left: Point { x: 14, y: 43 },
                 size: Size {
-                    width: 280,
+                    width: 292,
                     height: 7
                 }
             }
@@ -225,9 +225,9 @@ impl GuiTask {
 
         expect!(
             Rectangle {
-                top_left: Point { x: 20, y: 60 },
+                top_left: Point { x: 14, y: 60 },
                 size: Size {
-                    width: 280,
+                    width: 292,
                     height: 7
                 }
             }
