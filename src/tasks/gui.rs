@@ -194,7 +194,7 @@ impl GuiTask {
             Rectangle {
                 top_left: Point { x: 14, y: 43 },
                 size: Size {
-                    width: 292,
+                    width: 293,
                     height: 7
                 }
             }
@@ -227,7 +227,7 @@ impl GuiTask {
             Rectangle {
                 top_left: Point { x: 14, y: 60 },
                 size: Size {
-                    width: 292,
+                    width: 293,
                     height: 7
                 }
             }
