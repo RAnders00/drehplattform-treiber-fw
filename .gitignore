@@ -2,3 +2,4 @@
 /.vagrant
 /Embed.local.*
 /.embed.local.*
+/vendor

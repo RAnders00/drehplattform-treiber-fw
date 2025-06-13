@@ -118,4 +118,48 @@ Vagrant.configure("2") do |config|
   config.vm.provision "shell", name: "target-dir-part2", privileged: true, run: "always", inline: <<-SHELL
     mount -t tmpfs none /work/drehplattform-treiber-fw/target
   SHELL
+
+  config.vm.provision "shell", name: "disable-internet", privileged: true, inline: <<-SHELL
+    apt-get update
+    DEBIAN_FRONTEND=noninteractive apt-get install -y nftables
+    # Write nftables config
+    cat <<'EOF' > /etc/nftables.conf
+#!/usr/sbin/nft -f
+
+flush ruleset
+
+table inet filter {
+    chain input {
+        type filter hook input priority 0; policy drop;
+
+        # Allow loopback
+        iif lo accept
+
+        # Allow established and related connections
+        ct state established,related accept
+
+        # Allow incoming SSH
+        tcp dport 22 ct state new accept
+    }
+
+    chain forward {
+        type filter hook forward priority 0; policy drop;
+    }
+
+    chain output {
+        type filter hook output priority 0; policy drop;
+
+        # Allow loopback
+        oif lo accept
+
+        # Allow established and related connections
+        ct state established,related accept
+    }
+}
+EOF
+
+    # Enable and start nftables
+    systemctl enable nftables
+    systemctl restart nftables
+  SHELL
 end

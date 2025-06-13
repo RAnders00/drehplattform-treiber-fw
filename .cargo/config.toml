@@ -25,3 +25,16 @@ target = "thumbv7em-none-eabihf" # Cortex-M4F and Cortex-M7F (with FPU)
 # The default is ERROR, which means anything lower than ERROR is not printed
 # https://defmt.ferrous-systems.com/filtering
 DEFMT_LOG = "trace"
+
+# These options below make cargo use the offline copy of the dependencies
+# in the "vendor" directory.
+# To go back to fetching dependencies from the internet, comment these lines out
+# To create/update the dependencies in the "vendor" directory, use `cargo vendor`.
+[source.crates-io]
+replace-with = "vendored-sources"
+
+[source.vendored-sources]
+directory = "vendor"
+
+[net]
+offline = true
