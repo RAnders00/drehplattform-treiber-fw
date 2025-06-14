@@ -29,7 +29,7 @@ The development environment can be installed manually, but for convenience it is
    [0]: STLink V2-1 -- 0483:374b:066FFF484971754867125620 (ST-LINK)
    ```
 
-You can also develop without a VM. In that case, look inside the `Vagrantfile` and follow the steps automated there manually.
+You can also develop without a VM. In that case, look inside the `Vagrantfile` and `Vagrantfile.build` and follow the steps automated there manually.
 
 ## Connecting to the dev VM with VS Code
 
@@ -70,6 +70,10 @@ cargo flash --chip STM32F303RE
 
 To build, upload the firmare and then debug, open the "Run and Debug" tab in VS Code and run the pre-configured "drehplattform-treiber-fw debug" configuration. Note: The debugger will halt the execution right after reset. This allows you to set breakpoints which will be hit reliably. (Without this, the code begins running immediately, before all breakpoints are fully set up.)
 
+## Vendored/offline dependencies
+
+To ensure that work can be picked up again in the far future, independent of online services still being reachable at that time, all dependencies have been downloaded using "cargo vendor" into the `vendor` directory. Cargo is configured to use these dependencies via the settings in `.cargo/config.toml`. If you wish to make cargo download the dependencies from crates.io instead, see the comments in `.cargo/config.toml` for what lines to comment out. You will also have to do that in case a dependency needs to be added or updated.
+
 ## Credits
 
 This repository is based on [knurling-rs/app-template](https://github.com/knurling-rs/app-template).
@@ -84,34 +88,3 @@ Licensed under either of
 - MIT license ([LICENSE-MIT](LICENSE-MIT) or http://opensource.org/licenses/MIT)
 
 at your option.
-
-## Running tests
-
-> NOTE: This section of the README is (for now) unchanged from the template that this repository is based on. This will be updated once the first unit tests/integration tests are in place.
-
-The template comes configured for running unit tests and integration tests on the target.
-
-Unit tests reside in the library crate and can test private API; the initial set of unit tests are in `src/lib.rs`.
-`cargo test --lib` will run those unit tests.
-
-```console
-$ cargo test --lib
-(1/1) running `it_works`...
-└─ app::unit_tests::__defmt_test_entry @ src/lib.rs:33
-all tests passed!
-└─ app::unit_tests::__defmt_test_entry @ src/lib.rs:28
-```
-
-Integration tests reside in the `tests` directory; the initial set of integration tests are in `tests/integration.rs`.
-`cargo test --test integration` will run those integration tests.
-Note that the argument of the `--test` flag must match the name of the test file in the `tests` directory.
-
-```console
-$ cargo test --test integration
-(1/1) running `it_works`...
-└─ integration::tests::__defmt_test_entry @ tests/integration.rs:13
-all tests passed!
-└─ integration::tests::__defmt_test_entry @ tests/integration.rs:8
-```
-
-Note that to add a new test file to the `tests` directory you also need to add a new `[[test]]` section to `Cargo.toml`.
