@@ -232,7 +232,7 @@ impl PersistenceTask {
                     .unwrap_or(crate::config::rotation_platform::MAX_ANGLE);
 
                 MAIN_TASK_MESSAGES
-                    .send(MainTaskMessage::InitialValuesFromnPersistence {
+                    .send(MainTaskMessage::InitialValuesFromPersistence {
                         current_microsteps,
                         angle_minimum,
                         angle_maximum,

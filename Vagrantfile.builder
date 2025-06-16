@@ -96,7 +96,8 @@ Vagrant.configure("2") do |config|
       . "$HOME/.cargo/env"
       rustup target add thumbv7em-none-eabihf
       cargo install cargo-binutils
-      rustup component add llvm-tools
+      cargo install cargo-outdated
+      rustup component add llvm-tools rust-analyzer
 
       cargo install flip-link --version 0.1.10
       curl --proto '=https' --tlsv1.2 -LsSf https://github.com/probe-rs/probe-rs/releases/download/v0.27.0/probe-rs-tools-installer.sh | sh

@@ -58,7 +58,7 @@ pub enum MainTaskMessage {
 
     /// The persistence task has loaded initial values for these parameters from the last use
     /// after being asked to do so via `PersistenceTaskMessage::RecallAll`.
-    InitialValuesFromnPersistence {
+    InitialValuesFromPersistence {
         current_microsteps: i32,
         angle_minimum: f32,
         angle_maximum: f32,
@@ -90,7 +90,7 @@ struct MainTask {
     user_interface_locked: bool,
 
     /// The field that will be edited when the rotary encoder is turned.
-    pub currently_editing: CurrentlyEditing,
+    currently_editing: CurrentlyEditing,
 }
 
 impl MainTask {
@@ -346,7 +346,7 @@ impl MainTask {
                 self.update_zeroed();
                 self.update_gui();
             }
-            MainTaskMessage::InitialValuesFromnPersistence {
+            MainTaskMessage::InitialValuesFromPersistence {
                 mut current_microsteps,
                 angle_minimum,
                 angle_maximum,
