@@ -97,6 +97,7 @@ Vagrant.configure("2") do |config|
       rustup target add thumbv7em-none-eabihf
       cargo install cargo-binutils
       cargo install cargo-outdated
+      cargo install flip-link
       rustup component add llvm-tools rust-analyzer
 
       cargo install flip-link --version 0.1.10
