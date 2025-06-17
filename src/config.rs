@@ -78,5 +78,5 @@ pub mod persistence {
 
     // In release mode, less space is occupied by code, thus the filesystem can be larger
     #[cfg(not(debug_assertions))]
-    pub const FILESYSTEM_SIZE_PAGES: usize = 157;
+    pub const FILESYSTEM_SIZE_PAGES: usize = 161;
 }
