@@ -74,9 +74,9 @@ pub mod persistence {
     /// will be spread across more pages.
     /// A page is 2048 bytes in size on the STM32F303RE.
     #[cfg(debug_assertions)]
-    pub const FILESYSTEM_SIZE_PAGES: usize = 145;
+    pub const FILESYSTEM_SIZE_PAGES: usize = 142;
 
     // In release mode, less space is occupied by code, thus the filesystem can be larger
     #[cfg(not(debug_assertions))]
-    pub const FILESYSTEM_SIZE_PAGES: usize = 161;
+    pub const FILESYSTEM_SIZE_PAGES: usize = 155;
 }

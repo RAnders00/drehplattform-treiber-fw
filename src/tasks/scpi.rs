@@ -40,7 +40,12 @@ pub struct MainTaskStateForScpiTask {
 
     pub angle_minimum: f32,
     pub angle_maximum: f32,
+
+    pub motor_enable_wanted_local: bool,
+    pub motor_enable_wanted_remote: bool,
     pub motor_enable: bool,
+
+    pub voltage_lockout: bool,
 
     pub user_interface_locked: bool,
 }
@@ -62,7 +67,10 @@ impl RotationPlatformDriver {
                 motor_microsteps_current: 0,
                 angle_minimum: 0f32,
                 angle_maximum: 0f32,
+                motor_enable_wanted_local: false,
+                motor_enable_wanted_remote: false,
                 motor_enable: false,
+                voltage_lockout: false,
                 user_interface_locked: false,
             },
         }
@@ -98,7 +106,10 @@ const SCPI_TREE: Node<RotationPlatformDriver> = Root![
         ]
     ],
     Branch![b"MOTOR";
-        Leaf!(b"ENABLED" => &MotorEnabledCommand)
+        Leaf!(b"ENABLED" => &MotorEnabledCommand),
+        Leaf!(b"ENABLE_LOCal" => &MotorEnableLocalCommand),
+        Leaf!(b"ENABLE_REMote" => &MotorEnableRemoteCommand),
+        Leaf!(b"VOLTAGE_LOCKOUT" => &MotorVoltageLockoutCommand)
     ]
 ];
 
@@ -352,6 +363,78 @@ impl Command<RotationPlatformDriver> for MotorEnabledCommand {
         let motor_enabled = device.main_task_state.motor_enable;
 
         resp.data(motor_enabled).finish()
+    }
+}
+
+/// Outputs whether the motor enable button is currently pressed.
+/// `MOTOR:ENABLE_LOCal?` -> Returns `1` (true) or `0` (false)
+struct MotorEnableLocalCommand;
+impl Command<RotationPlatformDriver> for MotorEnableLocalCommand {
+    cmd_qonly!();
+
+    fn query(
+        &self,
+        device: &mut RotationPlatformDriver,
+        _context: &mut Context,
+        _params: Parameters,
+        mut resp: ResponseUnit,
+    ) -> scpi::error::Result<()> {
+        let motor_enabled_wanted = device.main_task_state.motor_enable_wanted_local;
+
+        resp.data(motor_enabled_wanted).finish()
+    }
+}
+
+/// Allows disabling of the motor via remote interface. This is a set/get interface.
+/// `MOTOR:ENABLE_REMote <bool>`, e.g. `MOTOR:ENABLE_REMote 1` to stop disabling the motor
+/// `MOTOR:ENABLE_REMote?` -> Returns `1` (true) or `0` (false)
+struct MotorEnableRemoteCommand;
+impl Command<RotationPlatformDriver> for MotorEnableRemoteCommand {
+    cmd_both!();
+
+    fn event(
+        &self,
+        _device: &mut RotationPlatformDriver,
+        _context: &mut Context,
+        mut params: Parameters,
+    ) -> scpi::error::Result<()> {
+        // Expect the first parameter to be a boolean (0/1 in SCPI)
+        let enable_wanted: bool = params.next_data()?;
+
+        MAIN_TASK_MESSAGES
+            .try_send(MainTaskMessage::SetEnableMotorWantedRemote(enable_wanted))
+            .map_err(|_| ErrorCode::OutOfMemory)?;
+        Ok(())
+    }
+
+    fn query(
+        &self,
+        device: &mut RotationPlatformDriver,
+        _context: &mut Context,
+        _params: Parameters,
+        mut resp: ResponseUnit,
+    ) -> scpi::error::Result<()> {
+        let enable_wanted = device.main_task_state.motor_enable_wanted_remote;
+        resp.data(enable_wanted).finish()
+    }
+}
+
+/// Outputs whether the motor is currently disabled because of abnormal voltage.
+/// `MOTOR:VOLTAGE_LOCKOUT?` -> Returns `1` (true) or `0` (false)
+struct MotorVoltageLockoutCommand;
+impl Command<RotationPlatformDriver> for MotorVoltageLockoutCommand {
+    cmd_qonly!();
+
+    fn query(
+        &self,
+        device: &mut RotationPlatformDriver,
+        _context: &mut Context,
+        _params: Parameters,
+        mut resp: ResponseUnit,
+    ) -> scpi::error::Result<()> {
+        let has_voltage_lockout = device.main_task_state.voltage_lockout;
+
+        resp.data(has_voltage_lockout).finish()
     }
 }
 

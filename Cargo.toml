@@ -2,7 +2,7 @@
 authors = ["Ruben Anders <ruben.anders@robotty.de>"]
 name = "drehplattform-treiber-fw"
 edition = "2024"
-version = "1.0.0"
+version = "1.1.0"
 license = "MIT OR Apache-2.0"
 
 [lib]

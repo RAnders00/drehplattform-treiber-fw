@@ -55,6 +55,9 @@ pub enum MainTaskMessage {
     /// (however, Infinity, subnormal numbers and NaN should *not* be passed).
     /// `MainTask` will clamp it to valid bounds if it is not valid.
     SetAngleMaximum(f32),
+    /// Set `motor_enable_wanted_remote` to this value. See the docs below on
+    /// `MainTask` for details.
+    SetEnableMotorWantedRemote(bool),
 
     /// The persistence task has loaded initial values for these parameters from the last use
     /// after being asked to do so via `PersistenceTaskMessage::RecallAll`.
@@ -75,11 +78,16 @@ struct MainTask {
     angle_minimum: f32,
     angle_maximum: f32,
 
-    /// Whether the green motor enable button is currently pressed, i.e. the user
-    /// wants the motor to be enabled.
-    motor_enable_wanted: bool,
-    /// Whether we are actually allowing the motor to run. In case the voltage is not
-    /// in the allowable range, this is false even if `motor_enable_wanted` is true.
+    /// Whether the green motor enable button is currently pressed, i.e. the
+    /// local user wants the motor to be enabled.
+    motor_enable_wanted_local: bool,
+    /// Whether the remote user wants the motor to enabled (via SCPI commands).
+    motor_enable_wanted_remote: bool,
+    /// Whether we are actually allowing the motor to run. This becomes `true`
+    /// if:
+    /// 1. The voltage is the allowable range AND
+    /// 2. `motor_enable_wanted_local` is true AND
+    /// 3. `motor_enable_wanted_remote` is true
     motor_enable: bool,
 
     /// Voltage on the +24V input, in Volts. `None` initially, until the first sample is ready.
@@ -102,7 +110,9 @@ impl MainTask {
             motor_microsteps_current: 0,
             angle_minimum: crate::config::rotation_platform::MIN_ANGLE,
             angle_maximum: crate::config::rotation_platform::MAX_ANGLE,
-            motor_enable_wanted: false,
+            // will be updated according to the initial button state by the respective button task
+            motor_enable_wanted_local: false,
+            motor_enable_wanted_remote: true,
             motor_enable: false,
             last_voltage_sample: None,
             voltage_lockout: true,
@@ -241,11 +251,11 @@ impl MainTask {
             }
             MainTaskMessage::ZeroButtonReleased => {}
             MainTaskMessage::EnableMotorButtonPressed => {
-                self.motor_enable_wanted = true;
+                self.motor_enable_wanted_local = true;
                 self.update_enabled().await;
             }
             MainTaskMessage::EnableMotorButtonReleased => {
-                self.motor_enable_wanted = false;
+                self.motor_enable_wanted_local = false;
                 self.update_enabled().await;
             }
             MainTaskMessage::InputVoltageSampled { voltage } => {
@@ -265,7 +275,10 @@ impl MainTask {
                     motor_microsteps_current: self.motor_microsteps_current,
                     angle_minimum: self.angle_minimum,
                     angle_maximum: self.angle_maximum,
+                    motor_enable_wanted_local: self.motor_enable_wanted_local,
+                    motor_enable_wanted_remote: self.motor_enable_wanted_remote,
                     motor_enable: self.motor_enable,
+                    voltage_lockout: self.voltage_lockout,
                     user_interface_locked: self.user_interface_locked,
                 });
             }
@@ -344,6 +357,11 @@ impl MainTask {
                     .await;
 
                 self.update_zeroed();
+                self.update_gui();
+            }
+            MainTaskMessage::SetEnableMotorWantedRemote(enable) => {
+                self.motor_enable_wanted_remote = enable;
+                self.update_enabled().await;
                 self.update_gui();
             }
             MainTaskMessage::InitialValuesFromPersistence {
@@ -468,7 +486,9 @@ impl MainTask {
                 }
             }
         }
-        self.motor_enable = self.motor_enable_wanted && !self.voltage_lockout;
+        self.motor_enable = self.motor_enable_wanted_local
+            && self.motor_enable_wanted_remote
+            && !self.voltage_lockout;
 
         MOTOR_TASK_MESSAGES
             .send(MotorTaskMessage::SetEnable {
@@ -489,6 +509,7 @@ impl MainTask {
             last_voltage_sample: self.last_voltage_sample,
             voltage_lockout: self.voltage_lockout,
             user_interface_locked: self.user_interface_locked,
+            motor_disabed_by_remote_interface: !self.motor_enable_wanted_remote,
             zeroed: self.motor_microsteps_current == 0 && self.motor_microsteps_target == 0,
             currently_editing: self.currently_editing,
         };
