@@ -1,0 +1,4 @@
+# cargo expects perfect byte-by-byte equivalence of files in the vendor
+# directory compared to the downloaded version. This prevents git from changing
+# the line endings.
+/vendor/** -text
