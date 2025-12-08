@@ -58,6 +58,9 @@ pub struct GuiState {
     pub voltage_lockout: bool,
     /// true if user inputs are currently locked through the remote control interface
     pub user_interface_locked: bool,
+    /// true if the motor is currently disabled by a command from the remote
+    /// interface (see `MainTask::motor_enable_wanted_remote`)
+    pub motor_disabed_by_remote_interface: bool,
     /// true if `angle_target` and `angle_current` are currently zero
     pub zeroed: bool,
     /// The field that will be edited when the rotary encoder is turned.
@@ -438,6 +441,18 @@ impl GuiTask {
             .draw(&mut self.lcd),
             "drawing gesperrt/freigegeben"
         );
+
+        if gui_state.motor_disabed_by_remote_interface {
+            expect!(
+                Text::new(
+                    "Motor via SCPI deaktiviert",
+                    Point { x: 10, y: 230 },
+                    TEXT_STYLE_ERROR
+                )
+                .draw(&mut self.lcd),
+                "drawing Lokale Bedienung"
+            );
+        }
     }
 
     fn angle_to_bar_x_position(angle: f32) -> u32 {
