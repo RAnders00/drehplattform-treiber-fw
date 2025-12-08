@@ -107,9 +107,9 @@ const SCPI_TREE: Node<RotationPlatformDriver> = Root![
     ],
     Branch![b"MOTOR";
         Leaf!(b"ENABLED" => &MotorEnabledCommand),
-        Leaf!(b"ENABLE_LOCal" => &MotorEnableLocalCommand),
-        Leaf!(b"ENABLE_REMote" => &MotorEnableRemoteCommand),
-        Leaf!(b"VOLTAGE_LOCKOUT" => &MotorVoltageLockoutCommand)
+        Leaf!(b"ENABLELOCal" => &MotorEnableLocalCommand),
+        Leaf!(b"ENABLEREMote" => &MotorEnableRemoteCommand),
+        Leaf!(b"VOLTLOCKout" => &MotorVoltageLockoutCommand)
     ]
 ];
 
@@ -367,7 +367,7 @@ impl Command<RotationPlatformDriver> for MotorEnabledCommand {
 }
 
 /// Outputs whether the motor enable button is currently pressed.
-/// `MOTOR:ENABLE_LOCal?` -> Returns `1` (true) or `0` (false)
+/// `MOTOR:ENABLELOCal?` -> Returns `1` (true) or `0` (false)
 struct MotorEnableLocalCommand;
 impl Command<RotationPlatformDriver> for MotorEnableLocalCommand {
     cmd_qonly!();
@@ -386,8 +386,8 @@ impl Command<RotationPlatformDriver> for MotorEnableLocalCommand {
 }
 
 /// Allows disabling of the motor via remote interface. This is a set/get interface.
-/// `MOTOR:ENABLE_REMote <bool>`, e.g. `MOTOR:ENABLE_REMote 1` to stop disabling the motor
-/// `MOTOR:ENABLE_REMote?` -> Returns `1` (true) or `0` (false)
+/// `MOTOR:ENABLEREMote <bool>`, e.g. `MOTOR:ENABLE_REMote 1` to stop disabling the motor
+/// `MOTOR:ENABLEREMote?` -> Returns `1` (true) or `0` (false)
 struct MotorEnableRemoteCommand;
 impl Command<RotationPlatformDriver> for MotorEnableRemoteCommand {
     cmd_both!();
@@ -420,7 +420,7 @@ impl Command<RotationPlatformDriver> for MotorEnableRemoteCommand {
 }
 
 /// Outputs whether the motor is currently disabled because of abnormal voltage.
-/// `MOTOR:VOLTAGE_LOCKOUT?` -> Returns `1` (true) or `0` (false)
+/// `MOTOR:VOLTLOCKout?` -> Returns `1` (true) or `0` (false)
 struct MotorVoltageLockoutCommand;
 impl Command<RotationPlatformDriver> for MotorVoltageLockoutCommand {
     cmd_qonly!();
